@@ -6,5 +6,6 @@ __pycache__/
 catboost_info/
 database/*.db
 models/distilbert_finetuned/
+models/distilbert_onnx/
 models/*.pkl
 data/ecommerce_reviews.csv

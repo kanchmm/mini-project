@@ -154,6 +154,8 @@ class DistilBertSentimentClassifier(BaseEstimator, ClassifierMixin):
         self._label = "DistilBERT (CPU Contextual Subword Fallback)"
         self._hf_model = None
         self._hf_tokenizer = None
+        self._onnx_session = None
+        self._onnx_tokenizer = None
 
     @property
     def engine_label(self) -> str:
@@ -290,7 +292,53 @@ class DistilBertSentimentClassifier(BaseEstimator, ClassifierMixin):
             return fallback
         return candidate
 
+    def _resolve_onnx_dir(self) -> Optional[Path]:
+        onnx_dir = Config.MODELS_DIR / "distilbert_onnx"
+        if (onnx_dir / "model_int8.onnx").exists() and (onnx_dir / "tokenizer.json").exists():
+            return onnx_dir
+        return None
+
+    def _should_use_onnx(self) -> bool:
+        if self._resolve_onnx_dir() is None:
+            return False
+        pref = os.environ.get("PREFER_ONNX", "auto").lower()
+        if pref == "true":
+            return True
+        if pref == "false":
+            return False
+        try:
+            import torch  # type: ignore
+
+            return not bool(torch.cuda.is_available())
+        except ImportError:
+            return True
+
+    def _ensure_onnx_loaded(self):
+        onnx_dir = self._resolve_onnx_dir()
+        if onnx_dir is None:
+            raise FileNotFoundError("ONNX DistilBERT artifacts not found.")
+        if getattr(self, "_onnx_session", None) is None or getattr(self, "_onnx_tokenizer", None) is None:
+            from onnxruntime import InferenceSession, SessionOptions  # type: ignore
+            from tokenizers import Tokenizer  # type: ignore
+
+            opts = SessionOptions()
+            opts.intra_op_num_threads = 2
+            opts.inter_op_num_threads = 1
+            self._onnx_session = InferenceSession(
+                str(onnx_dir / "model_int8.onnx"),
+                sess_options=opts,
+                providers=["CPUExecutionProvider"],
+            )
+            tok = Tokenizer.from_file(str(onnx_dir / "tokenizer.json"))
+            tok.enable_padding(pad_id=0, pad_token="[PAD]")
+            tok.enable_truncation(max_length=self.max_length)
+            self._onnx_tokenizer = tok
+
     def _ensure_hf_loaded(self):
+        if self._should_use_onnx():
+            self._ensure_onnx_loaded()
+            return None
+
         import torch  # type: ignore
         from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
 
@@ -312,9 +360,11 @@ class DistilBertSentimentClassifier(BaseEstimator, ClassifierMixin):
 
     def __getstate__(self):
         state = self.__dict__.copy()
-        # Do not pickle live CUDA tensors; lazy-load cleanly from save_dir
+        # Do not pickle live CUDA/ONNX runtime handles; lazy-load cleanly from disk
         state["_hf_model"] = None
         state["_hf_tokenizer"] = None
+        state["_onnx_session"] = None
+        state["_onnx_tokenizer"] = None
         return state
 
     def fit(self, X: Iterable[str], y):
@@ -335,6 +385,23 @@ class DistilBertSentimentClassifier(BaseEstimator, ClassifierMixin):
     def predict_proba(self, X: Iterable[str]) -> np.ndarray:
         texts = [str(t) for t in X]
         if self._mode == "gpu_finetuned_distilbert":
+            if self._should_use_onnx():
+                self._ensure_onnx_loaded()
+                probs_all = []
+                infer_bs = 64
+                for start in range(0, len(texts), infer_bs):
+                    batch = texts[start : start + infer_bs]
+                    encoded = self._onnx_tokenizer.encode_batch(batch)
+                    input_ids = np.array([e.ids for e in encoded], dtype=np.int64)
+                    attention_mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
+                    logits = self._onnx_session.run(
+                        ["logits"],
+                        {"input_ids": input_ids, "attention_mask": attention_mask},
+                    )[0]
+                    exp_l = np.exp(logits - logits.max(axis=-1, keepdims=True))
+                    probs_all.append(exp_l / exp_l.sum(axis=-1, keepdims=True))
+                return np.vstack(probs_all)
+
             import torch  # type: ignore
 
             device = self._ensure_hf_loaded()

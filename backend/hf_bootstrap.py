@@ -15,6 +15,7 @@ def _unpack_gz_db() -> None:
         Config.DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(gz_db, "rb") as f_in, Config.DATABASE_PATH.open("wb") as f_out:
             shutil.copyfileobj(f_in, f_out)
+        gz_db.unlink(missing_ok=True)
         print(f"Unpacked {gz_db.name} -> {Config.DATABASE_PATH}", flush=True)
 
 

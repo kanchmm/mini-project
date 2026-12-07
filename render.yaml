@@ -4,11 +4,15 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 180 app:app
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 300 app:app
     envVars:
       - key: FLASK_DEBUG
         value: "false"
       - key: ENABLE_HF_BERT
-        value: "false"
+        value: "auto"
+      - key: PREFER_ONNX
+        value: "true"
+      - key: HF_ARTIFACT_REPO
+        value: "kanchmm/ecommerce-sentiment-artifacts"
       - key: LIVE_API_MAX_PAGES
         value: "5"
