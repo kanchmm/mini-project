@@ -1,0 +1,496 @@
+{% extends "base.html" %}
+{% block title %}Analyze Reviews — SentixCommerce{% endblock %}
+
+{% block content %}
+<header class="inner-masthead text-white">
+  <div class="container px-4 px-lg-5">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+      <div>
+        <div class="text-uppercase small fw-bold mb-1" style="color: #64a19d; letter-spacing: 0.12em;">Stage 1 &rarr; Stage 6 Live Engine</div>
+        <h1 class="display-6 fw-bold mb-2">Universal Review &amp; Product Analyzer</h1>
+        <p class="text-white-50 mb-0">
+          Active Model: <strong class="text-white">{{ benchmark.best_model_name }}</strong> &bull; Analyze any store URL, single review, or CSV batch.
+        </p>
+      </div>
+      <a href="/api/sample-csv" class="btn btn-outline-light btn-sm">Download Sample Multi-Platform CSV</a>
+    </div>
+  </div>
+</header>
+
+<section class="inner-section bg-light">
+  <div class="container px-4 px-lg-5">
+    <!-- Mode Switch Tabs -->
+    <ul class="nav nav-pills gap-2 mb-4" id="analyzeTabs" role="tablist">
+      <li class="nav-item" role="presentation">
+        <button class="gs-tab-btn active" id="url-tab" data-bs-toggle="pill" data-bs-target="#url-pane" type="button" role="tab">
+          1. Universal Store URL Analyzer
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="gs-tab-btn" id="single-tab" data-bs-toggle="pill" data-bs-target="#single-pane" type="button" role="tab">
+          2. Single-Review Live Predictor
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="gs-tab-btn" id="csv-tab" data-bs-toggle="pill" data-bs-target="#csv-pane" type="button" role="tab">
+          3. Batch CSV Upload
+        </button>
+      </li>
+    </ul>
+
+    <div class="tab-content">
+      <!-- TAB 1: UNIVERSAL URL ANALYZER -->
+      <div class="tab-pane fade show active" id="url-pane" role="tabpanel">
+        <div class="gs-card p-4 mb-4">
+          <h2 class="h5 fw-bold text-dark mb-1">Universal E-Commerce Product URL Analyzer</h2>
+          <p class="small text-black-50 mb-3">
+            Accepts any valid <code>http://</code> or <code>https://</code> URL (Flipkart, Myntra, Amazon, Meesho, eBay, Walmart, or any store). Clearly distinguishes <strong>Live API</strong>, <strong>Cached</strong>, <strong>CSV Upload</strong>, and <strong>Multi-Platform Demo</strong> data.
+          </p>
+
+          <div class="row g-2 mb-3">
+            <div class="col-md-9">
+              <input id="urlInput" type="url" class="form-control py-2"
+                placeholder="Paste any product URL (e.g., https://www.amazon.com/dp/B07ZPKN6YR)" />
+            </div>
+            <div class="col-md-3 d-grid">
+              <button id="analyzeUrlBtn" class="btn btn-primary">Analyze Product URL</button>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            <span class="small text-black-50 me-1">Quick Store URLs:</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary url-preset" data-url="https://www.amazon.com/dp/B07ZPKN6YR">Amazon Live API</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary url-preset" data-url="https://www.flipkart.com/boat-rockerz-450-wireless-headphones/p/itm64d21?pid=ACC9981">Flipkart Electronics</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary url-preset" data-url="https://www.myntra.com/shirts/roadster/roadster-men-cotton-casual-shirt/2233445/buy">Myntra Fashion</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary url-preset" data-url="https://www.meesho.com/anarkali-cotton-printed-kurti/p/mk9182">Meesho Kurti</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary url-preset" data-url="https://www.ebay.com/itm/394827162511">eBay Tech</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary url-preset" data-url="https://www.walmart.com/ip/JBL-Flip-6-Portable-Bluetooth-Speaker/58923412">Walmart Speaker</button>
+          </div>
+        </div>
+
+        <div id="urlErrorBox" class="alert alert-danger d-none"></div>
+        <div id="urlResultArea" class="d-none"></div>
+      </div>
+
+      <!-- TAB 2: SINGLE REVIEW LIVE PREDICTOR -->
+      <div class="tab-pane fade" id="single-pane" role="tabpanel">
+        <div class="gs-card p-4 mb-4">
+          <h2 class="h5 fw-bold text-dark mb-1">Single-Review Live Sentiment &amp; Aspect Predictor</h2>
+          <p class="small text-black-50 mb-3">
+            Inspect Stage 2 preprocessing (raw vs stemmed tokens), Stage 4 confidence probability, Stage 6 aspect breakdown, and gibberish/low-quality warnings.
+          </p>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-4">
+              <label class="form-label small text-black-50">Platform (optional if saving)</label>
+              <input id="singlePlatform" type="text" class="form-control" value="Flipkart" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small text-black-50">Product Name (optional)</label>
+              <input id="singleProduct" type="text" class="form-control" value="Wireless Earbuds Pro" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small text-black-50">Product URL (optional — caches review to URL)</label>
+              <input id="singleProductUrl" type="url" class="form-control" placeholder="https://..." />
+            </div>
+          </div>
+
+          <textarea id="singleReviewInput" rows="4" class="form-control mb-3"
+            placeholder="Enter customer review text..."></textarea>
+
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            <span class="small text-black-50 align-self-center">Try samples:</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-text="Amazing sound quality and battery backup easily lasts 18 hours! Packaging was secure and delivery arrived a day early.">Positive Electronics</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-text="Worst purchase ever! Battery drains in 30 minutes, plastic quality broke on day two, and customer support refused replacement.">Negative Multi-Aspect</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-text="<p>Great price and fast shipping</p> https://promo.example.com but battery durability could be better.">Mixed + HTML/URL</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-text="asdfghjkl zzzzzzz 123456 !!!">Low-Quality / Gibberish</button>
+          </div>
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="saveSingleCheck" />
+              <label class="form-check-label small text-black-50" for="saveSingleCheck">
+                Save prediction to SQLite database (appears in Explorer &amp; Dashboard)
+              </label>
+            </div>
+            <button id="predictSingleBtn" class="btn btn-primary">Run 6-Stage Prediction</button>
+          </div>
+        </div>
+
+        <div id="singleErrorBox" class="alert alert-danger d-none"></div>
+        <div id="singleResultArea" class="d-none"></div>
+      </div>
+
+      <!-- TAB 3: BATCH CSV UPLOAD -->
+      <div class="tab-pane fade" id="csv-pane" role="tabpanel">
+        <div class="gs-card p-4 mb-4">
+          <h2 class="h5 fw-bold text-dark mb-1">Batch CSV Review Upload &amp; Ingestion</h2>
+          <p class="small text-black-50 mb-3">
+            Upload <strong>any</strong> e-commerce <code>.csv</code> &mdash; review text datasets (<code>Review Text</code>, <code>comment</code>, custom text columns) or structured product/rating catalogs (like <code>smartwatches.csv</code>). Rows are preprocessed, classified, aspect-scored, and saved to SQLite without duplicates.
+          </p>
+
+          <form id="csvUploadForm" class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label small text-black-50">CSV File (.csv)</label>
+              <input id="csvFileInput" type="file" name="file" accept=".csv" class="form-control" required />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small text-black-50">Default Platform (if not in CSV)</label>
+              <input id="csvPlatformInput" type="text" name="platform" class="form-control" placeholder="e.g., Flipkart" />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small text-black-50">Link Product URL (optional)</label>
+              <input id="csvUrlInput" type="url" name="product_url" class="form-control" placeholder="Caches CSV to URL" />
+            </div>
+            <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <a href="/api/sample-csv" class="small fw-semibold text-primary text-decoration-none">Need a template? Download sample_ecommerce_reviews.csv &rarr;</a>
+              <button type="submit" id="uploadCsvBtn" class="btn btn-primary">Upload &amp; Analyze CSV Batch</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="csvErrorBox" class="alert alert-danger d-none"></div>
+        <div id="csvResultArea" class="d-none"></div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const params = new URLSearchParams(window.location.search);
+  const tabParam = params.get("tab");
+  if (tabParam === "single") {
+    new bootstrap.Tab(document.getElementById("single-tab")).show();
+  } else if (tabParam === "csv") {
+    new bootstrap.Tab(document.getElementById("csv-tab")).show();
+  }
+
+  function renderAspectPills(aspects) {
+    return Object.entries(aspects || {}).map(([name, info]) => {
+      if (!info.mentioned) {
+        return `<span class="badge rounded-pill border border-secondary text-secondary me-1 mb-1">${name}: Not Mentioned</span>`;
+      }
+      const cls = info.sentiment === "Positive" ? "badge-gs-pos"
+        : info.sentiment === "Negative" ? "badge-gs-neg" : "badge-gs-mode";
+      return `<span class="badge rounded-pill ${cls} me-1 mb-1">${name}: ${info.sentiment}</span>`;
+    }).join("");
+  }
+
+  function renderDataSourceStrip(activeMode) {
+    const modes = ["Live API", "Cached", "CSV Upload", "Multi-Platform Demo"];
+    return modes.map(m => {
+      const isActive = m === activeMode;
+      const cls = isActive ? "bg-primary text-white" : "bg-light text-secondary border";
+      return `<span class="badge rounded-pill px-3 py-2 me-1 ${cls}">${m}${isActive ? " (Active)" : ""}</span>`;
+    }).join("");
+  }
+
+  // Tab 1: Universal URL Analyzer
+  document.querySelectorAll(".url-preset").forEach(b => {
+    b.addEventListener("click", () => {
+      document.getElementById("urlInput").value = b.dataset.url;
+    });
+  });
+
+  document.getElementById("analyzeUrlBtn").addEventListener("click", async () => {
+    const url = document.getElementById("urlInput").value.trim();
+    const errBox = document.getElementById("urlErrorBox");
+    const area = document.getElementById("urlResultArea");
+    errBox.classList.add("d-none");
+    area.classList.add("d-none");
+
+    try {
+      const res = await fetch("/api/analyze-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "URL analysis failed.");
+
+      const s = data.summary;
+      const p = data.product;
+      const aspectCards = Object.entries(s.aspect_summary).map(([asp, counts]) => `
+        <div class="col-6 col-md-4 col-lg-2">
+          <div class="p-2 rounded border bg-light text-center">
+            <div class="small fw-bold text-dark">${asp}</div>
+            <div class="small text-success fw-semibold">+${counts.Positive}</div>
+            <div class="small text-danger fw-semibold">-${counts.Negative}</div>
+          </div>
+        </div>
+      `).join("");
+
+      const reviewRows = data.reviews.map(r => {
+        const sCls = r.sentiment === "Positive" ? "badge-gs-pos" : "badge-gs-neg";
+        const qBadge = r.is_low_quality
+          ? `<span class="badge rounded-pill badge-gs-warn">Low-Quality / Gibberish Warning</span>`
+          : `<span class="badge rounded-pill badge-gs-mode">Verified Quality</span>`;
+        return `
+          <div class="p-3 rounded border bg-light mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="badge rounded-pill ${sCls}">${r.sentiment} (${r.confidence}%)</span>
+                <span class="badge rounded-pill badge-gs-purple">${r.platform}</span>
+                <span class="badge rounded-pill border border-secondary text-secondary">${r.source_type}</span>
+                ${qBadge}
+              </div>
+              <small class="text-black-50">${r.product_name}</small>
+            </div>
+            <p class="text-dark mb-2">${r.original_text}</p>
+            <div class="code-snippet-gs mb-2"><strong class="text-primary">Cleaned/Stemmed:</strong> ${r.cleaned_text}</div>
+            <div>${renderAspectPills(r.aspects)}</div>
+          </div>
+        `;
+      }).join("");
+
+      area.innerHTML = `
+        <div class="gs-card p-4 mb-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+            <div>
+              <div class="small text-primary fw-bold text-uppercase mb-1">Parsed Universal Store Metadata</div>
+              <h3 class="h4 fw-bold text-dark mb-1">${p.platform}: ${p.product_name}</h3>
+              <div class="small text-black-50">Domain: <code>${p.domain}</code> &bull; Product ID: <code>${p.product_id}</code> &bull; Category: <strong>${p.inferred_category}</strong></div>
+            </div>
+            <div class="text-lg-end">
+              ${renderDataSourceStrip(data.data_mode)}
+            </div>
+          </div>
+          <div class="alert alert-info py-2 px-3 small mb-3">
+            <strong>Data Transparency Notice:</strong> ${data.mode_reason}
+          </div>
+          <div class="row g-3 mb-3">
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Analyzed Reviews</div><div class="fs-4 fw-bold text-dark">${s.total}</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Positive Share</div><div class="fs-4 fw-bold text-success">${s.positive_pct}%</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Negative Share</div><div class="fs-4 fw-bold text-danger">${s.negative_pct}%</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Avg Confidence</div><div class="fs-4 fw-bold text-primary">${s.avg_confidence}%</div></div></div>
+          </div>
+          <div class="row g-2 mb-2">${aspectCards}</div>
+        </div>
+        <div class="gs-card p-4">
+          <h4 class="h6 fw-bold text-dark mb-3">Matched / Cached Product Reviews</h4>
+          ${reviewRows}
+        </div>
+      `;
+      area.classList.remove("d-none");
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove("d-none");
+    }
+  });
+
+  // Tab 2: Single Review Live Predictor
+  document.querySelectorAll(".single-sample").forEach(b => {
+    b.addEventListener("click", () => {
+      document.getElementById("singleReviewInput").value = b.dataset.text;
+    });
+  });
+
+  document.getElementById("predictSingleBtn").addEventListener("click", async () => {
+    const text = document.getElementById("singleReviewInput").value.trim();
+    const errBox = document.getElementById("singleErrorBox");
+    const area = document.getElementById("singleResultArea");
+    errBox.classList.add("d-none");
+    area.classList.add("d-none");
+
+    try {
+      const res = await fetch("/api/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          platform: document.getElementById("singlePlatform").value.trim(),
+          product_name: document.getElementById("singleProduct").value.trim(),
+          product_url: document.getElementById("singleProductUrl").value.trim(),
+          save: document.getElementById("saveSingleCheck").checked
+        })
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Prediction failed.");
+
+      const sentCls = d.sentiment === "Positive" ? "badge-gs-pos" : "badge-gs-neg";
+      const qHtml = d.quality.is_low_quality
+        ? `<div class="alert alert-warning py-2 px-3 small mb-3"><strong>${d.quality.badge}:</strong> ${d.quality.reasons.join(" ")}</div>`
+        : `<span class="badge rounded-pill badge-gs-mode px-3 py-2">${d.quality.badge} (Score: ${d.quality.quality_score}/100)</span>`;
+
+      const aspectRows = Object.entries(d.aspects).map(([asp, info]) => {
+        const badge = !info.mentioned
+          ? '<span class="badge border border-secondary text-secondary">Not Mentioned</span>'
+          : info.sentiment === "Positive"
+            ? '<span class="badge badge-gs-pos">Positive</span>'
+            : info.sentiment === "Negative"
+              ? '<span class="badge badge-gs-neg">Negative</span>'
+              : '<span class="badge badge-gs-mode">Neutral</span>';
+        const kws = (info.keywords || []).length ? `<div class="small text-black-50 mt-1">Keywords: ${info.keywords.join(", ")}</div>` : "";
+        return `
+          <div class="col-md-4">
+            <div class="p-3 rounded border bg-light h-100">
+              <div class="d-flex justify-content-between align-items-center">
+                <strong class="text-dark">${asp}</strong>
+                ${badge}
+              </div>
+              ${kws}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const savedNote = d.saved_id ? `<span class="badge rounded-pill badge-gs-pos ms-2">Saved to SQLite (#${d.saved_id})</span>` : "";
+
+      area.innerHTML = `
+        <div class="gs-card p-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <span class="badge rounded-pill ${sentCls} fs-6 px-3 py-2">${d.sentiment} Sentiment &bull; ${d.confidence}% Confidence</span>
+              ${savedNote}
+            </div>
+            <span class="small text-black-50">Active Classifier: <strong class="text-primary">${d.model_used}</strong></span>
+          </div>
+
+          <div class="mb-3">
+            <div class="d-flex justify-content-between small text-black-50 mb-1">
+              <span>Positive Probability: ${d.probabilities.positive}%</span>
+              <span>Negative Probability: ${d.probabilities.negative}%</span>
+            </div>
+            <div class="progress" style="height: 10px;">
+              <div class="progress-bar bg-primary" style="width: ${d.probabilities.positive}%"></div>
+              <div class="progress-bar bg-danger" style="width: ${d.probabilities.negative}%"></div>
+            </div>
+          </div>
+
+          <div class="mb-3">${qHtml}</div>
+
+          <div class="row g-3 mb-4">
+            <div class="col-md-6">
+              <div class="small text-black-50 mb-1">Original Preserved Review</div>
+              <div class="code-snippet-gs">${d.original_text}</div>
+            </div>
+            <div class="col-md-6">
+              <div class="small text-black-50 mb-1">Stage 2 Cleaned &amp; Porter-Stemmed Text (${d.preprocessing_engines.stemmer})</div>
+              <div class="code-snippet-gs">${d.cleaned_text || "(no non-stopword tokens remaining)"}</div>
+            </div>
+          </div>
+
+          <h3 class="h6 fw-bold text-dark mb-2">Stage 6 Aspect-Based Sentiment Breakdown</h3>
+          <div class="row g-2">${aspectRows}</div>
+        </div>
+      `;
+      area.classList.remove("d-none");
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove("d-none");
+    }
+  });
+
+  // Tab 3: Batch CSV Upload
+  let batchChartInstance = null;
+  document.getElementById("csvUploadForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById("csvErrorBox");
+    const area = document.getElementById("csvResultArea");
+    errBox.classList.add("d-none");
+    area.classList.add("d-none");
+
+    const fileInput = document.getElementById("csvFileInput");
+    if (!fileInput.files.length) {
+      errBox.textContent = "Please choose a CSV file to upload.";
+      errBox.classList.remove("d-none");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", fileInput.files[0]);
+    formData.append("platform", document.getElementById("csvPlatformInput").value.trim());
+    formData.append("product_url", document.getElementById("csvUrlInput").value.trim());
+
+    const submitBtn = document.getElementById("uploadCsvBtn");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Analyzing CSV Batch...";
+
+    try {
+      const res = await fetch("/api/upload-csv", { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "CSV upload failed.");
+
+      const s = data.summary;
+      const rowsHtml = data.reviews.map(r => {
+        const sCls = r.sentiment === "Positive" ? "badge-gs-pos" : "badge-gs-neg";
+        const qBadge = r.is_low_quality
+          ? '<span class="badge rounded-pill badge-gs-warn">Warning</span>'
+          : '<span class="badge rounded-pill badge-gs-mode">OK</span>';
+        return `
+          <tr>
+            <td><span class="badge rounded-pill badge-gs-purple">${r.platform}</span></td>
+            <td class="small">${r.product_name}</td>
+            <td class="small">${r.original_text}</td>
+            <td class="small text-black-50">${r.cleaned_text}</td>
+            <td><span class="badge rounded-pill ${sCls}">${r.sentiment} (${r.confidence}%)</span></td>
+            <td>${qBadge}</td>
+          </tr>
+        `;
+      }).join("");
+
+      area.innerHTML = `
+        <div class="gs-card p-4 mb-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <h3 class="h5 fw-bold text-dark mb-1">Batch Analysis Complete: ${data.filename}</h3>
+              <div class="small text-black-50">Detected Source: <code>${data.detected_text_column}</code> &bull; Saved <strong>${data.saved_count}</strong> new rows to SQLite</div>
+              ${data.detection_note ? `<div class="small text-primary mt-1">${data.detection_note}</div>` : ""}
+            </div>
+            <span class="badge rounded-pill badge-gs-mode px-3 py-2">${data.data_mode}</span>
+          </div>
+          <div class="row g-3 align-items-center">
+            <div class="col-md-8">
+              <div class="row g-2">
+                <div class="col-6 col-sm-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Processed</div><div class="fs-4 fw-bold text-dark">${s.total}</div></div></div>
+                <div class="col-6 col-sm-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Positive</div><div class="fs-4 fw-bold text-success">${s.positive} (${s.positive_pct}%)</div></div></div>
+                <div class="col-6 col-sm-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Negative</div><div class="fs-4 fw-bold text-danger">${s.negative} (${s.negative_pct}%)</div></div></div>
+                <div class="col-6 col-sm-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Low Quality</div><div class="fs-4 fw-bold text-warning">${s.low_quality_count}</div></div></div>
+              </div>
+            </div>
+            <div class="col-md-4" style="max-height:170px;">
+              <canvas id="csvBatchChart"></canvas>
+            </div>
+          </div>
+        </div>
+        <div class="gs-card p-4">
+          <h4 class="h6 fw-bold text-dark mb-3">Processed Batch Preview</h4>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle">
+              <thead><tr><th>Platform</th><th>Product</th><th>Original Review</th><th>Cleaned Text</th><th>Prediction</th><th>Quality</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      area.classList.remove("d-none");
+
+      if (batchChartInstance) batchChartInstance.destroy();
+      batchChartInstance = new Chart(document.getElementById("csvBatchChart"), {
+        type: "doughnut",
+        data: {
+          labels: ["Positive", "Negative"],
+          datasets: [{ data: [s.positive, s.negative], backgroundColor: ["#64a19d", "#a16468"], borderWidth: 0 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#212529" } } }
+        }
+      });
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove("d-none");
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Upload & Analyze CSV Batch";
+    }
+  });
+</script>
+{% endblock %}

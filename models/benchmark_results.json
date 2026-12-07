@@ -1,0 +1,199 @@
+{
+  "generated_at": "2026-12-06T18:37:09.398966+00:00",
+  "selection_criterion": "0.45 * Macro-F1 + 0.35 * Negative-Class Recall + 0.20 * ROC-AUC",
+  "best_model_key": "distilbert",
+  "best_model_name": "BERT / DistilBERT",
+  "best_model_input_type": "raw_text",
+  "best_model_metrics": {
+    "key": "distilbert",
+    "name": "BERT / DistilBERT",
+    "short_name": "DistilBERT",
+    "feature_pipeline": "Fine-Tuned distilbert-base-uncased (NVIDIA GeForce RTX 4050 Laptop GPU)",
+    "imbalance_strategy": "Contextual Embeddings + class_weight='balanced'",
+    "input_type": "raw_text",
+    "accuracy": 0.9599,
+    "precision": 0.9076,
+    "precision_weighted": 0.9636,
+    "recall": 0.9537,
+    "negative_recall": 0.9447,
+    "positive_recall": 0.9627,
+    "f1_score": 0.9286,
+    "f1_weighted": 0.9609,
+    "roc_auc": 0.9909,
+    "confusion_matrix": [
+      [
+        3572,
+        209
+      ],
+      [
+        753,
+        19429
+      ]
+    ],
+    "selection_score": 0.9467,
+    "train_time_ms": 780237.64,
+    "is_best": true
+  },
+  "dataset_summary": {
+    "total_reviews": 119811,
+    "train_size": 95848,
+    "test_size": 23963,
+    "positive_count": 100908,
+    "negative_count": 18903,
+    "positive_pct": 84.2,
+    "negative_pct": 15.8,
+    "imbalance_ratio": "5.34:1"
+  },
+  "models": [
+    {
+      "key": "logistic_regression",
+      "name": "Logistic Regression",
+      "short_name": "LR",
+      "feature_pipeline": "TF-IDF (1,2-grams, 25000 dims)",
+      "imbalance_strategy": "class_weight='balanced'",
+      "input_type": "tfidf",
+      "accuracy": 0.9365,
+      "precision": 0.8641,
+      "precision_weighted": 0.9444,
+      "recall": 0.9235,
+      "negative_recall": 0.9045,
+      "positive_recall": 0.9425,
+      "f1_score": 0.8898,
+      "f1_weighted": 0.9389,
+      "roc_auc": 0.9777,
+      "confusion_matrix": [
+        [
+          3420,
+          361
+        ],
+        [
+          1160,
+          19022
+        ]
+      ],
+      "selection_score": 0.9126,
+      "train_time_ms": 274.26,
+      "is_best": false
+    },
+    {
+      "key": "svm",
+      "name": "Support Vector Machine",
+      "short_name": "SVM",
+      "feature_pipeline": "TF-IDF (1,2-grams, 25000 dims)",
+      "imbalance_strategy": "LinearSVC(class_weight='balanced') + Sigmoid Calibration",
+      "input_type": "tfidf",
+      "accuracy": 0.9467,
+      "precision": 0.9155,
+      "precision_weighted": 0.9452,
+      "recall": 0.8773,
+      "negative_recall": 0.776,
+      "positive_recall": 0.9787,
+      "f1_score": 0.895,
+      "f1_weighted": 0.9454,
+      "roc_auc": 0.9773,
+      "confusion_matrix": [
+        [
+          2934,
+          847
+        ],
+        [
+          430,
+          19752
+        ]
+      ],
+      "selection_score": 0.8698,
+      "train_time_ms": 1934.56,
+      "is_best": false
+    },
+    {
+      "key": "random_forest",
+      "name": "Random Forest",
+      "short_name": "RF",
+      "feature_pipeline": "TF-IDF (1,2-grams, 25000 dims)",
+      "imbalance_strategy": "class_weight='balanced_subsample'",
+      "input_type": "tfidf",
+      "accuracy": 0.9163,
+      "precision": 0.8313,
+      "precision_weighted": 0.9256,
+      "recall": 0.886,
+      "negative_recall": 0.8416,
+      "positive_recall": 0.9303,
+      "f1_score": 0.8549,
+      "f1_weighted": 0.9195,
+      "roc_auc": 0.9584,
+      "confusion_matrix": [
+        [
+          3182,
+          599
+        ],
+        [
+          1406,
+          18776
+        ]
+      ],
+      "selection_score": 0.8709,
+      "train_time_ms": 3536.52,
+      "is_best": false
+    },
+    {
+      "key": "catboost",
+      "name": "CatBoost",
+      "short_name": "CatBoost",
+      "feature_pipeline": "TF-IDF (1,2-grams) -> Top-1500 Chi2",
+      "imbalance_strategy": "SelectKBest(chi2) + CatBoost (auto_class_weights='Balanced')",
+      "input_type": "tfidf",
+      "accuracy": 0.8926,
+      "precision": 0.7937,
+      "precision_weighted": 0.9209,
+      "recall": 0.8961,
+      "negative_recall": 0.9011,
+      "positive_recall": 0.891,
+      "f1_score": 0.8296,
+      "f1_weighted": 0.9005,
+      "roc_auc": 0.9596,
+      "confusion_matrix": [
+        [
+          3407,
+          374
+        ],
+        [
+          2199,
+          17983
+        ]
+      ],
+      "selection_score": 0.8806,
+      "train_time_ms": 24110.57,
+      "is_best": false
+    },
+    {
+      "key": "distilbert",
+      "name": "BERT / DistilBERT",
+      "short_name": "DistilBERT",
+      "feature_pipeline": "Fine-Tuned distilbert-base-uncased (NVIDIA GeForce RTX 4050 Laptop GPU)",
+      "imbalance_strategy": "Contextual Embeddings + class_weight='balanced'",
+      "input_type": "raw_text",
+      "accuracy": 0.9599,
+      "precision": 0.9076,
+      "precision_weighted": 0.9636,
+      "recall": 0.9537,
+      "negative_recall": 0.9447,
+      "positive_recall": 0.9627,
+      "f1_score": 0.9286,
+      "f1_weighted": 0.9609,
+      "roc_auc": 0.9909,
+      "confusion_matrix": [
+        [
+          3572,
+          209
+        ],
+        [
+          753,
+          19429
+        ]
+      ],
+      "selection_score": 0.9467,
+      "train_time_ms": 780237.64,
+      "is_best": true
+    }
+  ]
+}

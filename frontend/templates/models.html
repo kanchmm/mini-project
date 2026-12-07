@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+{% block title %}5-Model Benchmark — SentixCommerce{% endblock %}
+
+{% block content %}
+<header class="inner-masthead text-white">
+  <div class="container px-4 px-lg-5">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+      <div>
+        <div class="text-uppercase small fw-bold mb-1" style="color: #64a19d; letter-spacing: 0.12em;">Stage 4 &amp; Stage 5 Benchmark</div>
+        <h1 class="display-6 fw-bold mb-2">Imbalance-Aware 5-Model Evaluation</h1>
+        <p class="text-white-50 mb-0">
+          80/20 Split ({{ benchmark.dataset_summary.train_size }} train / {{ benchmark.dataset_summary.test_size }} test) &bull;
+          Imbalance Ratio: <strong class="text-white">{{ benchmark.dataset_summary.imbalance_ratio }}</strong> ({{ benchmark.dataset_summary.positive_pct }}% Pos / {{ benchmark.dataset_summary.negative_pct }}% Neg)
+        </p>
+      </div>
+      <button id="retrainBtn" class="btn btn-primary">
+        <span id="retrainText">Retrain &amp; Re-evaluate All 5 Models</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<section class="inner-section bg-light">
+  <div class="container px-4 px-lg-5">
+    <div id="retrainStatus" class="alert alert-info d-none mb-4"></div>
+
+    <!-- Winning Model Spotlight -->
+    <div class="gs-card-dark p-4 p-lg-5 mb-4">
+      <div class="row align-items-center g-3">
+        <div class="col-lg-6">
+          <div class="small fw-bold text-uppercase mb-1" style="color: #64a19d;">Auto-Selected Production Model (Joblib)</div>
+          <h2 class="h3 fw-bold text-white mb-1">{{ benchmark.best_model_name }}</h2>
+          <div class="small text-white-50 mb-2">
+            Feature Pipeline: <code class="text-light">{{ benchmark.best_model_metrics.feature_pipeline }}</code> &bull;
+            Strategy: <code class="text-light">{{ benchmark.best_model_metrics.imbalance_strategy }}</code>
+          </div>
+          <div class="small text-white-50">Selection Criterion: <code class="text-light">{{ benchmark.selection_criterion }}</code></div>
+        </div>
+        <div class="col-lg-6">
+          <div class="row g-2 text-center">
+            <div class="col-4 col-sm-2">
+              <div class="p-2 rounded" style="background: rgba(255,255,255,0.06);">
+                <div class="small text-white-50">Acc</div>
+                <div class="fw-bold text-white">{{ (benchmark.best_model_metrics.accuracy * 100) | round(1) }}%</div>
+              </div>
+            </div>
+            <div class="col-4 col-sm-2">
+              <div class="p-2 rounded" style="background: rgba(255,255,255,0.06);">
+                <div class="small text-white-50">Prec</div>
+                <div class="fw-bold text-white">{{ (benchmark.best_model_metrics.precision * 100) | round(1) }}%</div>
+              </div>
+            </div>
+            <div class="col-4 col-sm-2">
+              <div class="p-2 rounded" style="background: rgba(255,255,255,0.06);">
+                <div class="small text-white-50">Recall</div>
+                <div class="fw-bold text-white">{{ (benchmark.best_model_metrics.recall * 100) | round(1) }}%</div>
+              </div>
+            </div>
+            <div class="col-4 col-sm-2">
+              <div class="p-2 rounded" style="background: rgba(100,161,157,0.22); border:1px solid #64a19d;">
+                <div class="small text-light">Neg Rec</div>
+                <div class="fw-bold text-white">{{ (benchmark.best_model_metrics.negative_recall * 100) | round(1) }}%</div>
+              </div>
+            </div>
+            <div class="col-4 col-sm-2">
+              <div class="p-2 rounded" style="background: rgba(255,255,255,0.06);">
+                <div class="small text-white-50">F1</div>
+                <div class="fw-bold text-white">{{ (benchmark.best_model_metrics.f1_score * 100) | round(1) }}%</div>
+              </div>
+            </div>
+            <div class="col-4 col-sm-2">
+              <div class="p-2 rounded" style="background: rgba(255,255,255,0.06);">
+                <div class="small text-white-50">AUC</div>
+                <div class="fw-bold text-white">{{ (benchmark.best_model_metrics.roc_auc * 100) | round(1) }}%</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Side-by-Side Comparison Table -->
+    <div class="gs-card p-4 mb-4">
+      <h2 class="h5 fw-bold text-dark mb-3">Side-by-Side 5-Algorithm Evaluation Table</h2>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Features &amp; Imbalance Handling</th>
+              <th>Accuracy</th>
+              <th>Precision</th>
+              <th>Recall</th>
+              <th>Negative Recall</th>
+              <th>F1-Score</th>
+              <th>ROC-AUC</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in benchmark.models %}
+              <tr {% if m.is_best %}class="table-active"{% endif %}>
+                <td class="fw-bold text-dark">{{ m.name }}</td>
+                <td class="small text-black-50">
+                  <div>{{ m.feature_pipeline }}</div>
+                  <div class="text-primary">{{ m.imbalance_strategy }}</div>
+                </td>
+                <td>{{ (m.accuracy * 100) | round(2) }}%</td>
+                <td>{{ (m.precision * 100) | round(2) }}%</td>
+                <td>{{ (m.recall * 100) | round(2) }}%</td>
+                <td class="fw-bold {% if m.negative_recall >= 0.75 %}text-success{% else %}text-warning{% endif %}">
+                  {{ (m.negative_recall * 100) | round(2) }}%
+                </td>
+                <td class="fw-bold text-dark">{{ (m.f1_score * 100) | round(2) }}%</td>
+                <td>{{ (m.roc_auc * 100) | round(2) }}%</td>
+                <td>
+                  {% if m.is_best %}
+                    <span class="badge rounded-pill badge-gs-pos px-3 py-2">Best Model</span>
+                  {% else %}
+                    <span class="badge rounded-pill border border-secondary text-secondary">Evaluated</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="row g-4 mb-4">
+      <div class="col-lg-8">
+        <div class="gs-card p-4 h-100">
+          <h2 class="h6 fw-bold text-dark mb-1">All 5 Models Performance Comparison</h2>
+          <p class="small text-black-50 mb-3">Accuracy, Macro F1-Score, Negative-Class Recall, and ROC-AUC (%)</p>
+          <div style="height: 300px;">
+            <canvas id="modelsBarChart"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-4">
+        <div class="gs-card p-4 h-100">
+          <h2 class="h6 fw-bold text-dark mb-1">Negative-Class Recall Spotlight</h2>
+          <p class="small text-black-50 mb-3">Minority negative-class detection share across the 5 classifiers</p>
+          <div style="height: 300px;">
+            <canvas id="negRecallDoughnut"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confusion Matrices -->
+    <div class="gs-card p-4">
+      <h2 class="h5 fw-bold text-dark mb-3">Confusion Matrices (Test Split: {{ benchmark.dataset_summary.test_size }} Reviews)</h2>
+      <div class="row g-3">
+        {% for m in benchmark.models %}
+          <div class="col-md-6 col-xl-4">
+            <div class="p-3 rounded border bg-light h-100" {% if m.is_best %}style="border-color: #64a19d !important; border-width: 2px !important;"{% endif %}>
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <strong class="text-dark">{{ m.name }}</strong>
+                {% if m.is_best %}<span class="badge rounded-pill badge-gs-pos">Winner</span>{% endif %}
+              </div>
+              <div class="cm-grid-gs">
+                <div class="cm-cell-gs cm-cell-gs-diag">
+                  <div class="small text-black-50">TN (True Neg)</div>
+                  <div class="fs-5 fw-bold text-success">{{ m.confusion_matrix[0][0] }}</div>
+                </div>
+                <div class="cm-cell-gs">
+                  <div class="small text-black-50">FP (False Pos)</div>
+                  <div class="fs-5 fw-bold text-warning">{{ m.confusion_matrix[0][1] }}</div>
+                </div>
+                <div class="cm-cell-gs">
+                  <div class="small text-black-50">FN (False Neg)</div>
+                  <div class="fs-5 fw-bold text-danger">{{ m.confusion_matrix[1][0] }}</div>
+                </div>
+                <div class="cm-cell-gs cm-cell-gs-diag">
+                  <div class="small text-black-50">TP (True Pos)</div>
+                  <div class="fs-5 fw-bold text-primary">{{ m.confusion_matrix[1][1] }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const bench = {{ benchmark | tojson }};
+  Chart.defaults.color = "#495057";
+  Chart.defaults.borderColor = "rgba(0,0,0,0.08)";
+
+  const labels = bench.models.map(m => m.short_name);
+  const acc = bench.models.map(m => +(m.accuracy * 100).toFixed(2));
+  const f1 = bench.models.map(m => +(m.f1_score * 100).toFixed(2));
+  const negRec = bench.models.map(m => +(m.negative_recall * 100).toFixed(2));
+  const auc = bench.models.map(m => +(m.roc_auc * 100).toFixed(2));
+
+  new Chart(document.getElementById("modelsBarChart"), {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { label: "Accuracy (%)", data: acc, backgroundColor: "#212529", borderRadius: 4 },
+        { label: "F1-Score (%)", data: f1, backgroundColor: "#7464a1", borderRadius: 4 },
+        { label: "Neg-Class Recall (%)", data: negRec, backgroundColor: "#64a19d", borderRadius: 4 },
+        { label: "ROC-AUC (%)", data: auc, backgroundColor: "#1cabc4", borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: "bottom" } },
+      scales: { y: { beginAtZero: true, max: 100 } }
+    }
+  });
+
+  new Chart(document.getElementById("negRecallDoughnut"), {
+    type: "doughnut",
+    data: {
+      labels,
+      datasets: [{
+        data: negRec,
+        backgroundColor: ["#64a19d", "#212529", "#7464a1", "#e4c662", "#1cabc4"],
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "60%",
+      plugins: { legend: { position: "bottom" } }
+    }
+  });
+
+  document.getElementById("retrainBtn").addEventListener("click", async () => {
+    const btn = document.getElementById("retrainBtn");
+    const txt = document.getElementById("retrainText");
+    const status = document.getElementById("retrainStatus");
+    btn.disabled = true;
+    txt.textContent = "Training 5 Models...";
+    status.classList.remove("d-none", "alert-danger");
+    status.classList.add("alert-info");
+    status.textContent = "Running stratified training & evaluation across all 5 algorithms...";
+
+    try {
+      const res = await fetch("/api/models/retrain", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Retrain failed");
+      status.textContent = `Retraining complete! Best Model Selected: ${data.benchmark.best_model_name}. Reloading...`;
+      setTimeout(() => window.location.reload(), 700);
+    } catch (err) {
+      status.classList.remove("alert-info");
+      status.classList.add("alert-danger");
+      status.textContent = err.message;
+      btn.disabled = false;
+      txt.textContent = "Retrain & Re-evaluate All 5 Models";
+    }
+  });
+</script>
+{% endblock %}

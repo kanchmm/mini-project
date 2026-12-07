@@ -1,0 +1,10 @@
+.env
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+catboost_info/
+database/*.db
+models/distilbert_finetuned/
+models/*.pkl
+data/ecommerce_reviews.csv

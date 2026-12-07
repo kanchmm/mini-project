@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Analytics Dashboard — SentixCommerce{% endblock %}
+
+{% block content %}
+<header class="inner-masthead text-white">
+  <div class="container px-4 px-lg-5">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+      <div>
+        <div class="text-uppercase small fw-bold mb-1" style="color: #64a19d; letter-spacing: 0.12em;">Stage 5 &amp; Stage 6 Telemetry</div>
+        <h1 class="display-6 fw-bold mb-2">E-Commerce Sentiment Analytics Dashboard</h1>
+        <p class="text-white-50 mb-0">
+          Live database insights across platforms, product aspects, ingestion sources, and class distribution.
+        </p>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="{{ url_for('main.analyze') }}" class="btn btn-primary">+ Analyze New Reviews</a>
+        <a href="{{ url_for('main.reviews') }}" class="btn btn-outline-light">Explore All Reviews</a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="inner-section bg-light">
+  <div class="container px-4 px-lg-5">
+    <!-- KPI Row -->
+    <div class="row g-4 mb-4">
+      <div class="col-6 col-lg-3">
+        <div class="gs-card p-4 h-100">
+          <div class="small text-uppercase text-black-50 fw-bold">Total Reviews Stored</div>
+          <div class="fs-2 fw-bold text-dark">{{ analytics.total_reviews }}</div>
+          <div class="small text-primary">Across {{ analytics.platform_breakdown | length }} E-Commerce Stores</div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="gs-card p-4 h-100">
+          <div class="small text-uppercase text-black-50 fw-bold">Positive vs Negative</div>
+          <div class="fs-2 fw-bold text-dark">{{ analytics.positive_pct }}% <span class="fs-6 text-black-50">/ {{ analytics.negative_pct }}%</span></div>
+          <div class="small text-success fw-semibold">{{ analytics.positive_count }} Pos &bull; <span class="text-danger">{{ analytics.negative_count }} Neg</span></div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="gs-card p-4 h-100">
+          <div class="small text-uppercase text-black-50 fw-bold">Winning Model</div>
+          <div class="fs-4 fw-bold text-primary">{{ benchmark.best_model_name }}</div>
+          <div class="small text-black-50">ROC-AUC: {{ (benchmark.best_model_metrics.roc_auc * 100) | round(1) }}% &bull; Neg Recall: {{ (benchmark.best_model_metrics.negative_recall * 100) | round(1) }}%</div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="gs-card p-4 h-100">
+          <div class="small text-uppercase text-black-50 fw-bold">Avg Model Confidence</div>
+          <div class="fs-2 fw-bold text-dark">{{ analytics.avg_confidence }}%</div>
+          <div class="small text-warning fw-semibold">{{ analytics.low_quality_count }} Quality Warnings Detected</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Charts Row 1 -->
+    <div class="row g-4 mb-4">
+      <div class="col-lg-5">
+        <div class="gs-card p-4 h-100">
+          <h2 class="h6 fw-bold text-dark mb-1">Dataset Class Imbalance Split</h2>
+          <p class="small text-black-50 mb-3">Natural real-world distribution ({{ analytics.positive_pct }}% Positive / {{ analytics.negative_pct }}% Negative)</p>
+          <div style="height: 270px;">
+            <canvas id="imbalanceDoughnut"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-7">
+        <div class="gs-card p-4 h-100">
+          <h2 class="h6 fw-bold text-dark mb-1">Multi-Platform Sentiment Breakdown</h2>
+          <p class="small text-black-50 mb-3">Positive vs Negative review counts across e-commerce platforms</p>
+          <div style="height: 270px;">
+            <canvas id="platformBarChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Charts Row 2 -->
+    <div class="row g-4">
+      <div class="col-lg-7">
+        <div class="gs-card p-4 h-100">
+          <h2 class="h6 fw-bold text-dark mb-1">Stage 6 Aspect-Based Sentiment Breakdown</h2>
+          <p class="small text-black-50 mb-3">Mention polarity across Battery, Quality, Delivery, Price, Durability, and Support</p>
+          <div style="height: 280px;">
+            <canvas id="aspectBarChart"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-5">
+        <div class="gs-card p-4 h-100">
+          <h2 class="h6 fw-bold text-dark mb-1">Ingestion Source Attribution</h2>
+          <p class="small text-black-50 mb-3">Transparent tracking of Benchmark, Cached, CSV Upload, and Live API sources</p>
+          <div style="height: 280px;">
+            <canvas id="sourceDoughnutChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const analyticsData = {{ analytics | tojson }};
+  Chart.defaults.color = "#495057";
+  Chart.defaults.borderColor = "rgba(0,0,0,0.08)";
+
+  new Chart(document.getElementById("imbalanceDoughnut"), {
+    type: "doughnut",
+    data: {
+      labels: ["Positive Reviews", "Negative Reviews"],
+      datasets: [{
+        data: [analyticsData.positive_count, analyticsData.negative_count],
+        backgroundColor: ["#64a19d", "#a16468"],
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "66%",
+      plugins: { legend: { position: "bottom" } }
+    }
+  });
+
+  const platforms = analyticsData.platform_breakdown.map(p => p.platform);
+  const platPos = analyticsData.platform_breakdown.map(p => p.Positive || 0);
+  const platNeg = analyticsData.platform_breakdown.map(p => p.Negative || 0);
+
+  new Chart(document.getElementById("platformBarChart"), {
+    type: "bar",
+    data: {
+      labels: platforms,
+      datasets: [
+        { label: "Positive", data: platPos, backgroundColor: "#64a19d", borderRadius: 4 },
+        { label: "Negative", data: platNeg, backgroundColor: "#a16468", borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: "bottom" } },
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+
+  const aspectNames = Object.keys(analyticsData.aspect_breakdown);
+  const aspPos = aspectNames.map(a => analyticsData.aspect_breakdown[a].Positive || 0);
+  const aspNeg = aspectNames.map(a => analyticsData.aspect_breakdown[a].Negative || 0);
+  const aspNeu = aspectNames.map(a => analyticsData.aspect_breakdown[a].Neutral || 0);
+
+  new Chart(document.getElementById("aspectBarChart"), {
+    type: "bar",
+    data: {
+      labels: aspectNames,
+      datasets: [
+        { label: "Positive", data: aspPos, backgroundColor: "#64a19d", borderRadius: 4 },
+        { label: "Negative", data: aspNeg, backgroundColor: "#a16468", borderRadius: 4 },
+        { label: "Neutral", data: aspNeu, backgroundColor: "#7464a1", borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: "bottom" } },
+      scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
+    }
+  });
+
+  const sourceLabels = Object.keys(analyticsData.source_breakdown);
+  const sourceValues = Object.values(analyticsData.source_breakdown);
+
+  new Chart(document.getElementById("sourceDoughnutChart"), {
+    type: "doughnut",
+    data: {
+      labels: sourceLabels,
+      datasets: [{
+        data: sourceValues,
+        backgroundColor: ["#64a19d", "#7464a1", "#1cabc4", "#e4c662", "#a16468"],
+        borderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "60%",
+      plugins: { legend: { position: "bottom" } }
+    }
+  });
+</script>
+{% endblock %}

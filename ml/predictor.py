@@ -1,0 +1,164 @@
+"""Stage 4 + Stage 6 Inference Engine: Loads Joblib artifacts & produces predictions + insights."""
+
+import json
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import joblib
+import numpy as np
+
+from config import Config
+from ml.insights import analyze_aspect_sentiments, assess_review_quality
+from ml.preprocessor import clean_and_preprocess
+from ml.trainer import train_and_evaluate
+
+
+class SentimentPredictor:
+    """Thread-safe singleton-friendly predictor wrapping the winning ML model."""
+
+    def __init__(
+        self,
+        best_model_path: Optional[Path] = None,
+        tfidf_path: Optional[Path] = None,
+        benchmark_path: Optional[Path] = None,
+    ):
+        self.best_model_path = best_model_path or Config.BEST_MODEL_PATH
+        self.tfidf_path = tfidf_path or Config.TFIDF_VECTORIZER_PATH
+        self.benchmark_path = benchmark_path or Config.BENCHMARK_RESULTS_PATH
+        self._lock = threading.Lock()
+        self._model = None
+        self._tfidf = None
+        self._benchmark: Optional[Dict[str, Any]] = None
+
+    def ensure_loaded(self, force_reload: bool = False) -> None:
+        with self._lock:
+            if (
+                not force_reload
+                and self._model is not None
+                and self._tfidf is not None
+                and self._benchmark is not None
+            ):
+                return
+
+            if (
+                not self.best_model_path.exists()
+                or not self.tfidf_path.exists()
+                or not self.benchmark_path.exists()
+            ):
+                train_and_evaluate(models_dir=self.best_model_path.parent)
+
+            self._model = joblib.load(self.best_model_path)
+            self._tfidf = joblib.load(self.tfidf_path)
+            with self.benchmark_path.open("r", encoding="utf-8") as fh:
+                self._benchmark = json.load(fh)
+            if getattr(self._model, "_mode", "") == "gpu_finetuned_distilbert" and hasattr(self._model, "_ensure_hf_loaded"):
+                self._model._ensure_hf_loaded()
+
+    def get_benchmark(self) -> Dict[str, Any]:
+        self.ensure_loaded()
+        assert self._benchmark is not None
+        return self._benchmark
+
+    def reload(self) -> Dict[str, Any]:
+        self.ensure_loaded(force_reload=True)
+        return self.get_benchmark()
+
+    def predict_one(self, review_text: str) -> Dict[str, Any]:
+        """Run full Stages 2-6 pipeline on a single review."""
+        self.ensure_loaded()
+        assert self._model is not None and self._tfidf is not None and self._benchmark is not None
+
+        prep = clean_and_preprocess(review_text)
+        original_text = str(prep["original_text"])
+        cleaned_text = str(prep["cleaned_text"])
+        input_type = self._benchmark.get("best_model_input_type", "tfidf")
+
+        if input_type == "raw_text":
+            probs = self._model.predict_proba([original_text])[0]
+        elif input_type == "tfidf_dense":
+            vec = self._tfidf.transform([cleaned_text]).toarray()
+            probs = self._model.predict_proba(vec)[0]
+        else:
+            vec = self._tfidf.transform([cleaned_text])
+            probs = self._model.predict_proba(vec)[0]
+
+        neg_prob = float(probs[0])
+        pos_prob = float(probs[1])
+        label = 1 if pos_prob >= 0.5 else 0
+        sentiment = "Positive" if label == 1 else "Negative"
+        confidence = round(max(pos_prob, neg_prob) * 100.0, 2)
+
+        aspects = analyze_aspect_sentiments(original_text, overall_sentiment=sentiment)
+        quality = assess_review_quality(original_text)
+
+        return {
+            "original_text": original_text,
+            "cleaned_text": cleaned_text,
+            "tokens": prep["tokens"],
+            "preprocessing_engines": prep["engines"],
+            "sentiment": sentiment,
+            "label": label,
+            "confidence": confidence,
+            "probabilities": {
+                "positive": round(pos_prob * 100.0, 2),
+                "negative": round(neg_prob * 100.0, 2),
+            },
+            "model_used": self._benchmark.get("best_model_name", "Best Model"),
+            "aspects": aspects,
+            "quality": quality,
+        }
+
+    def predict_batch(self, review_texts: List[str]) -> List[Dict[str, Any]]:
+        """Run Stages 2-6 pipeline over a batch of reviews efficiently."""
+        self.ensure_loaded()
+        assert self._model is not None and self._tfidf is not None and self._benchmark is not None
+
+        if not review_texts:
+            return []
+
+        preps = [clean_and_preprocess(t) for t in review_texts]
+        originals = [str(p["original_text"]) for p in preps]
+        cleaneds = [str(p["cleaned_text"]) for p in preps]
+        input_type = self._benchmark.get("best_model_input_type", "tfidf")
+
+        if input_type == "raw_text":
+            prob_matrix = np.asarray(self._model.predict_proba(originals))
+        elif input_type == "tfidf_dense":
+            vec = self._tfidf.transform(cleaneds).toarray()
+            prob_matrix = np.asarray(self._model.predict_proba(vec))
+        else:
+            vec = self._tfidf.transform(cleaneds)
+            prob_matrix = np.asarray(self._model.predict_proba(vec))
+
+        results: List[Dict[str, Any]] = []
+        model_name = self._benchmark.get("best_model_name", "Best Model")
+
+        for idx, prep in enumerate(preps):
+            neg_prob = float(prob_matrix[idx, 0])
+            pos_prob = float(prob_matrix[idx, 1])
+            label = 1 if pos_prob >= 0.5 else 0
+            sentiment = "Positive" if label == 1 else "Negative"
+            confidence = round(max(pos_prob, neg_prob) * 100.0, 2)
+            original_text = originals[idx]
+            results.append(
+                {
+                    "original_text": original_text,
+                    "cleaned_text": cleaneds[idx],
+                    "tokens": prep["tokens"],
+                    "sentiment": sentiment,
+                    "label": label,
+                    "confidence": confidence,
+                    "probabilities": {
+                        "positive": round(pos_prob * 100.0, 2),
+                        "negative": round(neg_prob * 100.0, 2),
+                    },
+                    "model_used": model_name,
+                    "aspects": analyze_aspect_sentiments(original_text, overall_sentiment=sentiment),
+                    "quality": assess_review_quality(original_text),
+                }
+            )
+        return results
+
+
+predictor = SentimentPredictor()
