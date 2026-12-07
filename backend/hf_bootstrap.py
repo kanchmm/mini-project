@@ -8,12 +8,24 @@ from pathlib import Path
 from config import Config
 
 
+def _unpack_gz_db() -> None:
+    """Unpack database/sentiment.db.gz -> database/sentiment.db if present."""
+    gz_db = Config.DATABASE_DIR / "sentiment.db.gz"
+    if gz_db.exists() and not Config.DATABASE_PATH.exists():
+        Config.DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(gz_db, "rb") as f_in, Config.DATABASE_PATH.open("wb") as f_out:
+            shutil.copyfileobj(f_in, f_out)
+        print(f"Unpacked {gz_db.name} -> {Config.DATABASE_PATH}", flush=True)
+
+
 def bootstrap_hf_artifacts() -> None:
     """
-    If HF_ARTIFACT_REPO is set (e.g. 'kanchmm/ecommerce-sentiment-artifacts')
-    and models/best_model.pkl is missing locally, download models/ and optional
-    compressed database/sentiment.db.gz into the app directory.
+    Unpack bundled compressed SQLite DB if present, and if HF_ARTIFACT_REPO
+    is set and models/best_model.pkl is missing locally, download models/
+    and database/sentiment.db.gz from Hugging Face Hub.
     """
+    _unpack_gz_db()
+
     repo_id = os.environ.get("HF_ARTIFACT_REPO", "").strip()
     if not repo_id:
         return
@@ -36,10 +48,4 @@ def bootstrap_hf_artifacts() -> None:
         local_dir=str(local_dir),
         token=token,
     )
-
-    gz_db = Config.DATABASE_DIR / "sentiment.db.gz"
-    if gz_db.exists() and not Config.DATABASE_PATH.exists():
-        Config.DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with gzip.open(gz_db, "rb") as f_in, Config.DATABASE_PATH.open("wb") as f_out:
-            shutil.copyfileobj(f_in, f_out)
-        print(f"Unpacked {gz_db.name} -> {Config.DATABASE_PATH}", flush=True)
+    _unpack_gz_db()
