@@ -40,6 +40,7 @@ _load_env_fallback(BASE_DIR / ".env")
 class Config:
     """Central configuration for Flask, SQLite, and ML artifacts."""
 
+    BASE_DIR = BASE_DIR
     SECRET_KEY = os.environ.get("SECRET_KEY", "vtu-bcs586-sentiment-secret-key")
     DEBUG = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
     _RENDER_PORT = os.environ.get("PORT")

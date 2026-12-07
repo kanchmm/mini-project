@@ -280,14 +280,25 @@ class DistilBertSentimentClassifier(BaseEstimator, ClassifierMixin):
         self._mode = "gpu_finetuned_distilbert"
         self._label = f"Fine-Tuned {self.model_name} ({gpu_name})"
 
+    def _resolve_model_dir(self) -> Path:
+        """Resolve fine-tuned model folder cleanly across Windows and Linux containers."""
+        candidate = Path(self.save_dir)
+        if candidate.exists():
+            return candidate
+        fallback = Config.MODELS_DIR / "distilbert_finetuned"
+        if fallback.exists():
+            return fallback
+        return candidate
+
     def _ensure_hf_loaded(self):
         import torch  # type: ignore
         from transformers import AutoModelForSequenceClassification, AutoTokenizer  # type: ignore
 
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if self._hf_model is None or self._hf_tokenizer is None:
-            self._hf_tokenizer = AutoTokenizer.from_pretrained(self.save_dir)
-            self._hf_model = AutoModelForSequenceClassification.from_pretrained(self.save_dir).to(device)
+            model_dir = str(self._resolve_model_dir())
+            self._hf_tokenizer = AutoTokenizer.from_pretrained(model_dir)
+            self._hf_model = AutoModelForSequenceClassification.from_pretrained(model_dir).to(device)
             self._hf_model.eval()
             # Warm up CUDA kernel on startup so first live user request is instant
             if device.type == "cuda":
