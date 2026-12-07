@@ -42,8 +42,9 @@ class Config:
 
     SECRET_KEY = os.environ.get("SECRET_KEY", "vtu-bcs586-sentiment-secret-key")
     DEBUG = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
-    HOST = os.environ.get("FLASK_HOST", "127.0.0.1")
-    PORT = int(os.environ.get("FLASK_PORT", "5000"))
+    _RENDER_PORT = os.environ.get("PORT")
+    HOST = "0.0.0.0" if _RENDER_PORT else os.environ.get("FLASK_HOST", "127.0.0.1")
+    PORT = int(_RENDER_PORT or os.environ.get("FLASK_PORT", "5000"))
 
     DATA_DIR = BASE_DIR / "data"
     MODELS_DIR = BASE_DIR / "models"

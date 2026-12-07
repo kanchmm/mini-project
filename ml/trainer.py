@@ -1,6 +1,7 @@
 """Stages 4 & 5: Imbalance-Aware 5-Model Training, Evaluation & Auto Best-Model Selection."""
 
 import json
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -230,6 +231,7 @@ def train_and_evaluate(
 
     # 3. Random Forest (RF)
     t0 = time.perf_counter()
+    rf_jobs = 1 if (os.environ.get("RENDER") or os.environ.get("PORT")) else -1
     rf = RandomForestClassifier(
         n_estimators=120 if large_corpus else 250,
         max_depth=45 if large_corpus else 18,
@@ -237,7 +239,7 @@ def train_and_evaluate(
         max_features="sqrt" if large_corpus else 0.15,
         class_weight="balanced_subsample",
         random_state=42,
-        n_jobs=-1,
+        n_jobs=rf_jobs,
     )
     rf.fit(X_train_tfidf, y_train)
     rf_time = (time.perf_counter() - t0) * 1000
