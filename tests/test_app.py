@@ -261,3 +261,22 @@ def test_structured_catalog_csv_smartwatches_and_custom_text_csv(client):
     assert d2["detection_mode"] == "auto_text_column"
     assert d2["detected_text_column"] == "buyer_thought"
     assert d2["saved_count"] == 2
+
+
+def test_neural_clause_absa_mixed_contrast_review(client):
+    res = client.post(
+        "/api/predict",
+        json={
+            "text": "Screen quality is super bright, though battery took 6 hours to charge.",
+            "save": False,
+        },
+    )
+    assert res.status_code == 200
+    data = res.get_json()
+    aspects = data["aspects"]
+    assert aspects["Quality"]["mentioned"] is True
+    assert aspects["Quality"]["sentiment"] == "Positive"
+    assert aspects["Quality"]["method"] == "neural_clause"
+    assert aspects["Battery"]["mentioned"] is True
+    assert aspects["Battery"]["sentiment"] == "Negative"
+    assert aspects["Battery"]["method"] == "neural_clause"

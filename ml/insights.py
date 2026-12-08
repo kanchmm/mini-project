@@ -1,18 +1,20 @@
-"""Stage 1 URL Analyzer & Stage 6 Aspect-Based Sentiment + Quality Insights."""
+"""Stage 1 URL Analyzer & Stage 6 Neural Clause Aspect-Based Sentiment + Quality Insights."""
 
 import re
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 from urllib.parse import parse_qs, unquote, urlparse
 
 ASPECT_KEYWORDS: Dict[str, List[str]] = {
     "Battery": [
         "battery", "charge", "charging", "charger", "backup", "mah",
         "drain", "draining", "power", "standby", "overheat", "adapter",
+        "screen time", "fast charge",
     ],
     "Quality": [
         "quality", "build", "material", "fabric", "finish", "stitching",
         "sound", "audio", "camera", "display", "screen", "clarity",
         "defect", "defective", "damaged", "fake", "genuine", "original",
+        "fit", "sizing", "size", "lens", "resolution",
     ],
     "Delivery": [
         "delivery", "deliver", "delivered", "shipping", "shipped", "courier",
@@ -22,11 +24,13 @@ ASPECT_KEYWORDS: Dict[str, List[str]] = {
     "Price": [
         "price", "value", "money", "worth", "cost", "expensive", "cheap",
         "overpriced", "affordable", "budget", "discount", "deal", "refund",
+        "value for money", "mrp",
     ],
     "Durability": [
         "durable", "durability", "last", "lasted", "sturdy", "strong",
         "solid", "broke", "broken", "crack", "cracked", "fragile",
         "wear", "tear", "months", "years", "stopped working", "died",
+        "flimsy",
     ],
     "Support": [
         "support", "customer care", "service", "warranty", "return",
@@ -42,7 +46,10 @@ ASPECT_PATTERNS: Dict[str, re.Pattern] = {
     )
     for aspect, keywords in ASPECT_KEYWORDS.items()
 }
-CLAUSE_SPLIT_RE = re.compile(r"[.!?;,\n]+|\bbut\b|\bhowever\b|\balthough\b")
+CLAUSE_SPLIT_RE = re.compile(
+    r"[.!?;,\n]+|\b(?:but|however|although|though|yet|whereas|while)\b",
+    re.IGNORECASE,
+)
 TOKEN_RE = re.compile(r"[a-z']+")
 
 POSITIVE_LEXICON = {
@@ -94,51 +101,112 @@ PLATFORM_MAP = {
 }
 
 
-def analyze_aspect_sentiments(
-    text: str, overall_sentiment: Optional[str] = None
-) -> Dict[str, Dict[str, object]]:
-    """
-    Detect mentioned product aspects and score local clause sentiment.
-
-    Aspects covered: Battery, Quality, Delivery, Price, Durability, Support.
-    """
+def extract_aspect_clauses(text: str) -> Dict[str, Dict[str, object]]:
+    """Find mentioned aspects and extract their matching sentence clauses."""
     raw = "" if text is None else str(text)
     lower = raw.lower()
-    clauses = None
-    results: Dict[str, Dict[str, object]] = {}
+    raw_clauses: Optional[List[str]] = None
+    extracted: Dict[str, Dict[str, object]] = {}
 
     for aspect, pattern in ASPECT_PATTERNS.items():
         matched_keywords = pattern.findall(lower)
         if not matched_keywords:
+            extracted[aspect] = {
+                "mentioned": False,
+                "keywords": [],
+                "clauses": [],
+            }
+            continue
+
+        if raw_clauses is None:
+            raw_clauses = [c.strip() for c in CLAUSE_SPLIT_RE.split(raw) if c.strip()]
+
+        matched_clauses = [c for c in raw_clauses if pattern.search(c)]
+        extracted[aspect] = {
+            "mentioned": True,
+            "keywords": sorted(set(k.lower() for k in matched_keywords))[:4],
+            "clauses": matched_clauses,
+        }
+    return extracted
+
+
+def analyze_aspect_sentiments(
+    text: str,
+    overall_sentiment: Optional[str] = None,
+    clause_scorer: Optional[Callable[[List[str]], List[float]]] = None,
+    precomputed_clause_probs: Optional[Dict[str, float]] = None,
+) -> Dict[str, Dict[str, object]]:
+    """
+    Detect mentioned product aspects and score local clause sentiment.
+
+    Uses Zero-RAM Neural Clause ABSA when `clause_scorer` or
+    `precomputed_clause_probs` is provided, falling back to lexicon scoring
+    for offline/bulk database seeding.
+    """
+    extracted = extract_aspect_clauses(text)
+    results: Dict[str, Dict[str, object]] = {}
+
+    clause_probs: Dict[str, float] = dict(precomputed_clause_probs or {})
+    if clause_scorer is not None and not clause_probs:
+        needed: List[str] = []
+        for info in extracted.values():
+            if info["mentioned"]:
+                for c in info["clauses"]:
+                    if c not in clause_probs:
+                        needed.append(c)
+        if needed:
+            unique_needed = list(dict.fromkeys(needed))
+            scores = clause_scorer(unique_needed)
+            for c_txt, p_pos in zip(unique_needed, scores):
+                clause_probs[c_txt] = float(p_pos)
+
+    for aspect, info in extracted.items():
+        if not info["mentioned"]:
             results[aspect] = {
                 "mentioned": False,
                 "sentiment": "Not Mentioned",
                 "score": 0.0,
                 "keywords": [],
+                "method": "none",
             }
             continue
 
-        if clauses is None:
-            clauses = [c.strip() for c in CLAUSE_SPLIT_RE.split(lower) if c.strip()]
+        matched_clauses: List[str] = list(info["clauses"])
+        if matched_clauses and all(c in clause_probs for c in matched_clauses):
+            avg_pos = sum(clause_probs[c] for c in matched_clauses) / len(matched_clauses)
+            score = round((avg_pos - 0.5) * 2.0, 2)
+            if avg_pos >= 0.55:
+                aspect_sentiment = "Positive"
+            elif avg_pos <= 0.45:
+                aspect_sentiment = "Negative"
+            else:
+                aspect_sentiment = "Neutral"
+            results[aspect] = {
+                "mentioned": True,
+                "sentiment": aspect_sentiment,
+                "score": score,
+                "keywords": info["keywords"],
+                "method": "neural_clause",
+            }
+            continue
 
         pos_hits = 0
         neg_hits = 0
-        for clause in clauses:
-            if pattern.search(clause):
-                tokens = TOKEN_RE.findall(clause)
-                for idx, tok in enumerate(tokens):
-                    prev_window = tokens[max(0, idx - 2) : idx]
-                    has_negation = any(p in NEGATION_TRIGGERS for p in prev_window)
-                    if tok in POSITIVE_LEXICON:
-                        if has_negation:
-                            neg_hits += 1
-                        else:
-                            pos_hits += 1
-                    elif tok in NEGATIVE_LEXICON and tok not in NEGATION_TRIGGERS:
-                        if has_negation:
-                            pos_hits += 1
-                        else:
-                            neg_hits += 1
+        for clause in matched_clauses:
+            tokens = TOKEN_RE.findall(clause.lower())
+            for idx, tok in enumerate(tokens):
+                prev_window = tokens[max(0, idx - 2) : idx]
+                has_negation = any(p in NEGATION_TRIGGERS for p in prev_window)
+                if tok in POSITIVE_LEXICON:
+                    if has_negation:
+                        neg_hits += 1
+                    else:
+                        pos_hits += 1
+                elif tok in NEGATIVE_LEXICON and tok not in NEGATION_TRIGGERS:
+                    if has_negation:
+                        pos_hits += 1
+                    else:
+                        neg_hits += 1
 
         if pos_hits > neg_hits:
             aspect_sentiment = "Positive"
@@ -158,7 +226,8 @@ def analyze_aspect_sentiments(
             "mentioned": True,
             "sentiment": aspect_sentiment,
             "score": score,
-            "keywords": sorted(set(matched_keywords))[:4],
+            "keywords": info["keywords"],
+            "method": "lexicon_fallback",
         }
 
     return results

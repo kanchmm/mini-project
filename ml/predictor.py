@@ -9,8 +9,12 @@ import joblib
 import numpy as np
 
 from config import Config
-from ml.insights import analyze_aspect_sentiments, assess_review_quality
-from ml.preprocessor import clean_and_preprocess
+from ml.insights import (
+    analyze_aspect_sentiments,
+    assess_review_quality,
+    extract_aspect_clauses,
+)
+from ml.preprocessor import clean_and_preprocess, preprocess_text
 from ml.trainer import train_and_evaluate
 
 
@@ -64,6 +68,24 @@ class SentimentPredictor:
         self.ensure_loaded(force_reload=True)
         return self.get_benchmark()
 
+    def _score_texts_pos_prob(self, texts: List[str]) -> List[float]:
+        """Return positive-class probability (0..1) for each raw text/clause."""
+        if not texts:
+            return []
+        assert self._model is not None and self._tfidf is not None and self._benchmark is not None
+        input_type = self._benchmark.get("best_model_input_type", "tfidf")
+        if input_type == "raw_text":
+            prob_mat = np.asarray(self._model.predict_proba(texts))
+        elif input_type == "tfidf_dense":
+            cleaned = [preprocess_text(t) for t in texts]
+            vec = self._tfidf.transform(cleaned).toarray()
+            prob_mat = np.asarray(self._model.predict_proba(vec))
+        else:
+            cleaned = [preprocess_text(t) for t in texts]
+            vec = self._tfidf.transform(cleaned)
+            prob_mat = np.asarray(self._model.predict_proba(vec))
+        return [float(p) for p in prob_mat[:, 1]]
+
     def predict_one(self, review_text: str) -> Dict[str, Any]:
         """Run full Stages 2-6 pipeline on a single review."""
         self.ensure_loaded()
@@ -89,7 +111,11 @@ class SentimentPredictor:
         sentiment = "Positive" if label == 1 else "Negative"
         confidence = round(max(pos_prob, neg_prob) * 100.0, 2)
 
-        aspects = analyze_aspect_sentiments(original_text, overall_sentiment=sentiment)
+        aspects = analyze_aspect_sentiments(
+            original_text,
+            overall_sentiment=sentiment,
+            clause_scorer=self._score_texts_pos_prob,
+        )
         quality = assess_review_quality(original_text)
 
         return {
@@ -131,6 +157,23 @@ class SentimentPredictor:
             vec = self._tfidf.transform(cleaneds)
             prob_matrix = np.asarray(self._model.predict_proba(vec))
 
+        # Collect all unique aspect clauses across the batch and score in one vectorized pass
+        unique_clauses: List[str] = []
+        seen_clauses = set()
+        for orig in originals:
+            extracted = extract_aspect_clauses(orig)
+            for info in extracted.values():
+                if info["mentioned"]:
+                    for c in info["clauses"]:
+                        if c not in seen_clauses:
+                            seen_clauses.add(c)
+                            unique_clauses.append(c)
+
+        clause_prob_map: Dict[str, float] = {}
+        if unique_clauses:
+            clause_scores = self._score_texts_pos_prob(unique_clauses)
+            clause_prob_map = dict(zip(unique_clauses, clause_scores))
+
         results: List[Dict[str, Any]] = []
         model_name = self._benchmark.get("best_model_name", "Best Model")
 
@@ -154,7 +197,11 @@ class SentimentPredictor:
                         "negative": round(neg_prob * 100.0, 2),
                     },
                     "model_used": model_name,
-                    "aspects": analyze_aspect_sentiments(original_text, overall_sentiment=sentiment),
+                    "aspects": analyze_aspect_sentiments(
+                        original_text,
+                        overall_sentiment=sentiment,
+                        precomputed_clause_probs=clause_prob_map,
+                    ),
                     "quality": assess_review_quality(original_text),
                 }
             )
