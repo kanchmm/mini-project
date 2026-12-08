@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+{% block title %}Live Demo Walkthrough — SentixCommerce{% endblock %}
+
+{% block content %}
+<header class="inner-masthead text-white">
+  <div class="container px-4 px-lg-5">
+    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+      <div>
+        <div class="text-uppercase small fw-bold mb-1" style="color: #64a19d; letter-spacing: 0.12em;">Presentation Mode &bull; 1-Click Pipeline Walkthrough</div>
+        <h1 class="display-6 fw-bold mb-2">Interactive Live Demo Showcase</h1>
+        <p class="text-white-50 mb-0">
+          Built for live project evaluation: trigger real <strong>{{ benchmark.best_model_name }}</strong> inference step-by-step across preprocessing, Hinglish normalization, Neural Clause ABSA, and Rating&ndash;Text Mismatch checks.
+        </p>
+      </div>
+      <div class="d-flex gap-2 flex-wrap">
+        <button id="runSequenceDemoBtn" class="btn btn-primary">
+          <i class="fas fa-play me-2"></i>Run 4-Case Live Stage Demo
+        </button>
+        <a href="{{ url_for('main.analyze') }}" class="btn btn-outline-light">Open Custom Analyzer</a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="inner-section bg-light">
+  <div class="container px-4 px-lg-5">
+    <!-- Stage Pipeline Visual Strip -->
+    <div class="gs-card p-4 mb-4">
+      <div class="small text-uppercase text-primary fw-bold mb-2">How SentixCommerce Processes Every Review (Stages 1 &rarr; 6)</div>
+      <div class="row g-2 text-center">
+        <div class="col-6 col-md-2">
+          <div class="p-2 rounded border bg-light h-100">
+            <div class="small fw-bold text-primary">Stage 1</div>
+            <div class="small text-dark">Input / Store URL / Paste</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-2">
+          <div class="p-2 rounded border bg-light h-100">
+            <div class="small fw-bold text-primary">Stage 2 (#6)</div>
+            <div class="small text-dark">Hinglish, Typo &amp; Stemming</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-2">
+          <div class="p-2 rounded border bg-light h-100">
+            <div class="small fw-bold text-primary">Stage 3</div>
+            <div class="small text-dark">TF-IDF &amp; BERT Tokens</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-2">
+          <div class="p-2 rounded border bg-light h-100">
+            <div class="small fw-bold text-primary">Stage 4</div>
+            <div class="small text-dark">DistilBERT ONNX Scoring</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-2">
+          <div class="p-2 rounded border bg-light h-100">
+            <div class="small fw-bold text-primary">Stage 5</div>
+            <div class="small text-dark">SQLite &amp; Analytics</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-2">
+          <div class="p-2 rounded border bg-light h-100">
+            <div class="small fw-bold text-primary">Stage 6 (#7)</div>
+            <div class="small text-dark">Neural ABSA &amp; Mismatch</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1-Click Scenario Cards -->
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <h2 class="h5 fw-bold text-dark mb-0">Step 1: Pick a Ready-Made Demo Scenario</h2>
+      <span class="small text-black-50">Each button calls the live Flask + ONNX backend in real time</span>
+    </div>
+
+    <div class="row g-3 mb-4">
+      <div class="col-md-6 col-lg-4">
+        <div class="gs-card p-3 h-100 d-flex flex-column justify-content-between">
+          <div>
+            <span class="badge rounded-pill badge-gs-pos mb-2">Case 1 &bull; Hinglish + Slang (#6)</span>
+            <h3 class="h6 fw-bold text-dark">Code-Mixed Hinglish &amp; Typos</h3>
+            <p class="small text-black-50 mb-3">&ldquo;Paisa vasool! Awsm qlty &amp; btry backup goooood mast hai, super badiya performance.&rdquo; (5&#9733;)</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary demo-case-btn"
+            data-title="Case 1: Hinglish &amp; Slang Normalization (#6)"
+            data-rating="5"
+            data-text="Paisa vasool! Awsm qlty & btry backup goooood mast hai, super badiya performance.">
+            Run Live Demo
+          </button>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-4">
+        <div class="gs-card p-3 h-100 d-flex flex-column justify-content-between">
+          <div>
+            <span class="badge rounded-pill badge-gs-mode mb-2">Case 2 &bull; Neural Clause ABSA</span>
+            <h3 class="h6 fw-bold text-dark">Mixed Praise vs Complaint</h3>
+            <p class="small text-black-50 mb-3">&ldquo;Screen quality and camera clarity are crisp, though battery drains in 3 hours and support was rude.&rdquo; (3&#9733;)</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary demo-case-btn"
+            data-title="Case 2: Mixed Contrast Aspect Analysis"
+            data-rating="3"
+            data-text="Screen quality and camera clarity are crisp, though battery drains in 3 hours and support was rude.">
+            Run Live Demo
+          </button>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-4">
+        <div class="gs-card p-3 h-100 d-flex flex-column justify-content-between">
+          <div>
+            <span class="badge rounded-pill badge-gs-warn mb-2">Case 3 &bull; Logistics Mismatch (#7)</span>
+            <h3 class="h6 fw-bold text-dark">1&#9733; Rating Only Due to Courier</h3>
+            <p class="small text-black-50 mb-3">&ldquo;Awesome sound quality and crisp build, really love the product performance, only delivery courier arrived terribly late.&rdquo; (1&#9733;)</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary demo-case-btn"
+            data-title="Case 3: Logistics-Only Rating Mismatch (#7)"
+            data-rating="1"
+            data-text="Awesome sound quality and crisp build, really love the product performance, only delivery courier arrived terribly late.">
+            Run Live Demo
+          </button>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-4">
+        <div class="gs-card p-3 h-100 d-flex flex-column justify-content-between">
+          <div>
+            <span class="badge rounded-pill badge-gs-neg mb-2">Case 4 &bull; Contradiction (#7)</span>
+            <h3 class="h6 fw-bold text-dark">5&#9733; Rating vs Negative Text</h3>
+            <p class="small text-black-50 mb-3">&ldquo;Worst purchase! Completely broken on day two, battery dead and cheap flimsy plastic.&rdquo; (5&#9733;)</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary demo-case-btn"
+            data-title="Case 4: High-Star vs Negative Text Mismatch (#7)"
+            data-rating="5"
+            data-text="Worst purchase! Completely broken on day two, battery dead and cheap flimsy plastic.">
+            Run Live Demo
+          </button>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-4">
+        <div class="gs-card p-3 h-100 d-flex flex-column justify-content-between">
+          <div>
+            <span class="badge rounded-pill badge-gs-warn mb-2">Case 5 &bull; Quality Gate</span>
+            <h3 class="h6 fw-bold text-dark">Gibberish &amp; Bot Spam Filter</h3>
+            <p class="small text-black-50 mb-3">&ldquo;asdfghjk zzzzz 123456 !!!&rdquo;</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary demo-case-btn"
+            data-title="Case 5: Low-Quality / Gibberish Gate"
+            data-rating=""
+            data-text="asdfghjk zzzzz 123456 !!!">
+            Run Live Demo
+          </button>
+        </div>
+      </div>
+
+      <div class="col-md-6 col-lg-4">
+        <div class="gs-card p-3 h-100 d-flex flex-column justify-content-between">
+          <div>
+            <span class="badge rounded-pill badge-gs-purple mb-2">Case 6 &bull; Anti-Bot Paste (#8)</span>
+            <h3 class="h6 fw-bold text-dark">Multi-Review Flipkart Batch</h3>
+            <p class="small text-black-50 mb-3">Runs 4 copied Flipkart reviews (Hinglish, logistics mismatch, defect, value) through batch DistilBERT.</p>
+          </div>
+          <button type="button" id="runBatchImportDemoBtn" class="btn btn-sm btn-outline-primary">
+            Run Batch Import Demo
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Walkthrough Result Stage -->
+    <div id="demoErrorBox" class="alert alert-danger d-none"></div>
+    <div id="demoStageOutput" class="d-none"></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function aspectBadgeHtml(aspects) {
+    return Object.entries(aspects || {}).map(([name, info]) => {
+      if (!info.mentioned) {
+        return `<span class="badge rounded-pill border border-secondary text-secondary me-1 mb-1">${name}: Not Mentioned</span>`;
+      }
+      const cls = info.sentiment === "Positive" ? "badge-gs-pos"
+        : info.sentiment === "Negative" ? "badge-gs-neg" : "badge-gs-mode";
+      const methodTag = info.method === "neural_clause" ? " (Neural)" : "";
+      return `<span class="badge rounded-pill ${cls} me-1 mb-1">${name}: ${info.sentiment}${methodTag}</span>`;
+    }).join("");
+  }
+
+  function renderTraceCard(title, d, rating) {
+    const sentCls = d.sentiment === "Positive" ? "badge-gs-pos" : "badge-gs-neg";
+    const mismatchBanner = (d.rating_mismatch && d.rating_mismatch.is_mismatch)
+      ? `<div class="alert alert-danger py-2 px-3 small mb-2"><strong>Mismatch Flag (#7):</strong> ${d.rating_mismatch.note}</div>`
+      : (rating ? `<div class="small text-success fw-semibold mb-2">Rating Aligned (${rating}&#9733; matches ${d.sentiment} text)</div>` : "");
+    const qualBanner = d.quality.is_low_quality
+      ? `<span class="badge rounded-pill badge-gs-warn">${d.quality.badge} (Score: ${d.quality.quality_score}/100)</span>`
+      : `<span class="badge rounded-pill badge-gs-mode">${d.quality.badge} (Score: ${d.quality.quality_score}/100)</span>`;
+
+    return `
+      <div class="gs-card p-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div>
+            <div class="small text-primary fw-bold text-uppercase">${title}</div>
+            <h3 class="h5 fw-bold text-dark mb-0 mt-1">
+              <span class="badge rounded-pill ${sentCls} me-2">${d.sentiment} (${d.confidence}%)</span>
+              ${qualBanner}
+            </h3>
+          </div>
+          <div class="small text-black-50">
+            ${rating ? `Input Star Rating: <strong class="text-dark">${rating}&#9733;</strong> &bull; ` : ""}
+            Model: <strong class="text-primary">${d.model_used}</strong>
+          </div>
+        </div>
+
+        ${mismatchBanner}
+
+        <div class="row g-3 mb-3">
+          <div class="col-md-4">
+            <div class="p-3 rounded border bg-light h-100">
+              <div class="small text-uppercase text-black-50 fw-bold mb-1">1. Raw Customer Input</div>
+              <div class="small text-dark">${d.original_text}</div>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="p-3 rounded border bg-light h-100">
+              <div class="small text-uppercase text-primary fw-bold mb-1">2. Hinglish &amp; Typo Normalized (#6)</div>
+              <div class="small text-dark">${d.slang_normalized ? d.normalized_text : "<span class='text-black-50'>No slang/typos needed normalization</span>"}</div>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="p-3 rounded border bg-light h-100">
+              <div class="small text-uppercase text-black-50 fw-bold mb-1">3. Stemmed ML Tokens</div>
+              <div class="code-snippet-gs">${d.cleaned_text || "(filtered as noise)"}</div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="small text-uppercase text-black-50 fw-bold mb-2">4. Stage 6 Aspect-Level Sentiment Breakdown</div>
+          <div>${aspectBadgeHtml(d.aspects)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function runSingleDemo(title, text, rating) {
+    const errBox = document.getElementById("demoErrorBox");
+    const stageOut = document.getElementById("demoStageOutput");
+    errBox.classList.add("d-none");
+    stageOut.classList.remove("d-none");
+    stageOut.innerHTML = `<div class="gs-card p-4 text-center text-black-50">Running live 6-stage inference for <strong>${title}</strong>...</div>`;
+
+    try {
+      const res = await fetch("/api/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          rating: rating !== "" ? parseFloat(rating) : null,
+          save: false
+        })
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Prediction failed.");
+      stageOut.innerHTML = renderTraceCard(title, d, rating);
+      stageOut.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (err) {
+      stageOut.classList.add("d-none");
+      errBox.textContent = err.message;
+      errBox.classList.remove("d-none");
+    }
+  }
+
+  document.querySelectorAll(".demo-case-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      runSingleDemo(btn.dataset.title, btn.dataset.text, btn.dataset.rating || "");
+    });
+  });
+
+  document.getElementById("runSequenceDemoBtn").addEventListener("click", async () => {
+    const errBox = document.getElementById("demoErrorBox");
+    const stageOut = document.getElementById("demoStageOutput");
+    errBox.classList.add("d-none");
+    stageOut.classList.remove("d-none");
+    stageOut.innerHTML = `<div class="gs-card p-4 text-center text-black-50">Running 4 core live scenarios sequentially through DistilBERT...</div>`;
+
+    const cases = [
+      { title: "Case 1: Hinglish & Typo Normalization (#6)", rating: "5", text: "Paisa vasool! Awsm qlty & btry backup goooood mast hai, super badiya performance." },
+      { title: "Case 2: Mixed Contrast Neural Clause ABSA", rating: "3", text: "Screen quality and camera clarity are crisp, though battery drains in 3 hours and support was rude." },
+      { title: "Case 3: 1★ Logistics-Only Rating Mismatch (#7)", rating: "1", text: "Awesome sound quality and crisp build, really love the product performance, only delivery courier arrived terribly late." },
+      { title: "Case 4: Gibberish / Spam Quality Warning", rating: "", text: "asdfghjk zzzzz 123456 !!!" }
+    ];
+
+    try {
+      const cards = [];
+      for (const c of cases) {
+        const res = await fetch("/api/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: c.text, rating: c.rating ? parseFloat(c.rating) : null, save: false })
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "Demo run failed.");
+        cards.push(renderTraceCard(c.title, d, c.rating));
+      }
+      stageOut.innerHTML = cards.join("");
+      stageOut.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      stageOut.classList.add("d-none");
+      errBox.textContent = err.message;
+      errBox.classList.remove("d-none");
+    }
+  });
+
+  document.getElementById("runBatchImportDemoBtn").addEventListener("click", async () => {
+    const errBox = document.getElementById("demoErrorBox");
+    const stageOut = document.getElementById("demoStageOutput");
+    errBox.classList.add("d-none");
+    stageOut.classList.remove("d-none");
+    stageOut.innerHTML = `<div class="gs-card p-4 text-center text-black-50">Running Multi-Review Batch Import Demo (#8)...</div>`;
+
+    try {
+      const res = await fetch("/api/import-reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          platform: "Flipkart",
+          product_name: "boAt Rockerz 450 (Live Stage Demo)",
+          save: false,
+          raw_input: [
+            "5 | Paisa vasool headphones! Awsm sound qlty and btry backup mast hai.",
+            "1 | Delivery courier arrived 4 days late, though headphone quality is super good.",
+            "1 | Bakwas build quality, broken plastic in 2 days. Total waste of money.",
+            "4 | Gud price and comfortable fit for daily office calls."
+          ].join("\n")
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Batch demo failed.");
+
+      const s = data.summary;
+      const itemCards = data.reviews.map((r, i) => renderTraceCard(`Batch Review #${i + 1} (${r.platform})`, r, r.rating || "")).join("");
+      stageOut.innerHTML = `
+        <div class="gs-card p-4 mb-4">
+          <h3 class="h5 fw-bold text-dark mb-2">Case 6: Direct Multi-Review Batch Import Demo (Dry-Run)</h3>
+          <div class="row g-2">
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Total Analyzed</div><div class="fs-4 fw-bold text-dark">${s.total}</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Positive Share</div><div class="fs-4 fw-bold text-success">${s.positive_pct}%</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Negative Share</div><div class="fs-4 fw-bold text-danger">${s.negative_pct}%</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Mismatches Caught</div><div class="fs-4 fw-bold text-warning">${s.mismatch_count || 0}</div></div></div>
+          </div>
+        </div>
+        ${itemCards}
+      `;
+    } catch (err) {
+      stageOut.classList.add("d-none");
+      errBox.textContent = err.message;
+      errBox.classList.remove("d-none");
+    }
+  });
+</script>
+{% endblock %}

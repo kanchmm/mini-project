@@ -27,6 +27,7 @@
       <div class="collapse navbar-collapse" id="navbarResponsive">
         <ul class="navbar-nav ms-auto">
           <li class="nav-item"><a class="nav-link {% if request.path == '/home' %}active{% endif %}" href="{{ url_for('main.home') }}">Home</a></li>
+          <li class="nav-item"><a class="nav-link {% if request.path == '/demo' %}active{% endif %}" href="{{ url_for('main.demo') }}">Demo</a></li>
           <li class="nav-item"><a class="nav-link {% if request.path == '/analyze' %}active{% endif %}" href="{{ url_for('main.analyze') }}">Analyze</a></li>
           <li class="nav-item"><a class="nav-link {% if request.path == '/dashboard' %}active{% endif %}" href="{{ url_for('main.dashboard') }}">Dashboard</a></li>
           <li class="nav-item"><a class="nav-link {% if request.path == '/reviews' %}active{% endif %}" href="{{ url_for('main.reviews') }}">Reviews</a></li>

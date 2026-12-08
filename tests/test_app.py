@@ -393,3 +393,22 @@ def test_amazon_page1_multislice_fallback_and_direct_import(client, monkeypatch)
     assert cached_res.status_code == 200
     assert cached_res.get_json()["data_mode"] == "Cached"
     assert cached_res.get_json()["summary"]["total"] == 2
+
+
+def test_demo_showcase_page_and_dry_run_import(client):
+    res = client.get("/demo")
+    assert res.status_code == 200
+    assert b"Interactive Live Demo Showcase" in res.data
+
+    dry_res = client.post(
+        "/api/import-reviews",
+        json={
+            "platform": "Flipkart",
+            "save": False,
+            "raw_input": "5 | Paisa vasool! Awsm qlty.\n1 | Delivery late, though product quality is super good.",
+        },
+    )
+    assert dry_res.status_code == 200
+    d = dry_res.get_json()
+    assert d["saved_count"] == 0
+    assert d["summary"]["total"] == 2

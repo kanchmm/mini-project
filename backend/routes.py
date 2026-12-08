@@ -307,6 +307,14 @@ def models():
     return render_template("models.html", benchmark=benchmark)
 
 
+@main_bp.route("/demo")
+def demo():
+    """Interactive 1-Click Stage Presentation & Live Walkthrough Demo."""
+    analytics = get_dashboard_analytics()
+    benchmark = predictor.get_benchmark()
+    return render_template("demo.html", analytics=analytics, benchmark=benchmark)
+
+
 # ---------------------------------------------------------------------------
 # REST API Endpoints
 # ---------------------------------------------------------------------------
@@ -737,8 +745,9 @@ def api_import_reviews():
 
     from database.db import insert_reviews_bulk
 
-    saved_count = insert_reviews_bulk(enriched)
-    if parsed_meta is not None:
+    should_save = payload.get("save", True) is not False
+    saved_count = insert_reviews_bulk(enriched) if should_save else 0
+    if should_save and parsed_meta is not None:
         record_url_analysis(parsed_meta, "Direct Import")
     summary = _summarize_review_batch(enriched)
 

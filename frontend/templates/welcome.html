@@ -27,6 +27,7 @@
           <li class="nav-item"><a class="nav-link" href="#about">Architecture</a></li>
           <li class="nav-item"><a class="nav-link" href="#projects">Capabilities</a></li>
           <li class="nav-item"><a class="nav-link" href="{{ url_for('main.home') }}">Workspace</a></li>
+          <li class="nav-item"><a class="nav-link" href="{{ url_for('main.demo') }}">Demo</a></li>
           <li class="nav-item"><a class="nav-link" href="{{ url_for('main.analyze') }}">Analyze</a></li>
           <li class="nav-item"><a class="nav-link" href="{{ url_for('main.models') }}">Models</a></li>
         </ul>
@@ -54,9 +55,14 @@
             <span class="store-badge-gs"><span class="store-dot-gs" style="background:#a78bfa;"></span>Any Store</span>
           </div>
 
-          <a class="btn btn-primary" href="{{ url_for('main.home') }}">
-            Get Started <i class="fas fa-arrow-right ms-2"></i>
-          </a>
+          <div class="d-flex justify-content-center gap-3 flex-wrap">
+            <a class="btn btn-primary" href="{{ url_for('main.home') }}">
+              Get Started <i class="fas fa-arrow-right ms-2"></i>
+            </a>
+            <a class="btn btn-outline-light" href="{{ url_for('main.demo') }}">
+              Live Demo Walkthrough <i class="fas fa-play ms-2"></i>
+            </a>
+          </div>
         </div>
       </div>
     </div>
