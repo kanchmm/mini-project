@@ -33,7 +33,7 @@ from ml.features import (
     DistilBertSentimentClassifier,
     create_tfidf_vectorizer,
 )
-from ml.preprocessor import preprocess_text
+from ml.preprocessor import normalize_slang_and_typos, preprocess_text
 
 
 def _build_boosting_pipeline(n_features: int):
@@ -160,7 +160,7 @@ def train_and_evaluate(
             df.loc[empty_mask, "cleaned_text"] = df.loc[empty_mask, "original_text"].astype(str).apply(preprocess_text)
 
     X_clean = df["cleaned_text"].astype(str).tolist()
-    X_raw = df["original_text"].astype(str).tolist()
+    X_raw = [normalize_slang_and_typos(t) for t in df["original_text"].astype(str).tolist()]
     y = df["label"].astype(int).to_numpy()
     large_corpus = len(df) >= 5000
 

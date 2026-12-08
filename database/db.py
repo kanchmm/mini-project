@@ -113,6 +113,18 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 """
             )
 
+        # Clean up legacy catalog uploads that accidentally used smartwatch brand names as platform
+        legacy_brands = (
+            "fire-boltt", "noise", "garmin", "pebble", "zebronics", "samsung",
+            "boat", "apple", "fossil", "dizo", "gizmore", "fitbit", "huawei",
+            "amazfit", "honor", "ambrane", "crossbeats", "hammer",
+        )
+        placeholders = ",".join("?" for _ in legacy_brands)
+        conn.execute(
+            f"UPDATE reviews SET platform = 'CSV Store' WHERE source_type = 'CSV Upload' AND LOWER(platform) IN ({placeholders})",
+            legacy_brands,
+        )
+
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS url_analyses (

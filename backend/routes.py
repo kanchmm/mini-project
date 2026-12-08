@@ -571,7 +571,6 @@ def api_upload_csv():
         plat = (
             _first_csv_value(row, lower_map, ("platform", "store", "source", "marketplace"))
             or optional_platform
-            or brand_val
             or "CSV Store"
         )
         prod = combined_prod or optional_product or "CSV Uploaded Product"
