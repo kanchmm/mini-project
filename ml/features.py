@@ -333,6 +333,15 @@ class DistilBertSentimentClassifier(BaseEstimator, ClassifierMixin):
             tok.enable_padding(pad_id=0, pad_token="[PAD]")
             tok.enable_truncation(max_length=self.max_length)
             self._onnx_tokenizer = tok
+            # Warm up ONNX Runtime buffers on startup so first live request has minimal latency
+            warm_enc = tok.encode_batch(["good product"])
+            self._onnx_session.run(
+                ["logits"],
+                {
+                    "input_ids": np.array([e.ids for e in warm_enc], dtype=np.int64),
+                    "attention_mask": np.array([e.attention_mask for e in warm_enc], dtype=np.int64),
+                },
+            )
 
     def _ensure_hf_loaded(self):
         if self._should_use_onnx():

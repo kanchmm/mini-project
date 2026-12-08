@@ -5,7 +5,7 @@ from flask import Flask, jsonify
 from backend.hf_bootstrap import bootstrap_hf_artifacts
 from backend.routes import main_bp
 from config import Config
-from database.db import seed_database
+from database.db import get_dashboard_analytics, seed_database
 from ml.predictor import predictor
 
 
@@ -26,6 +26,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     if not app.config.get("SKIP_STARTUP_SEED", False):
         bootstrap_hf_artifacts()
         seed_database(db_path=db_path)
+        get_dashboard_analytics(db_path=db_path)
         predictor.ensure_loaded()
 
     app.register_blueprint(main_bp)

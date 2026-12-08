@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -34,6 +35,27 @@ def _aspect_code(aspects: Dict[str, Any], name: str) -> int:
 
 
 _INITIALIZED_DB_KEYS: set[tuple[str, int]] = set()
+_ANALYTICS_LOCK = threading.Lock()
+_ANALYTICS_CACHE: Dict[tuple[str, int], Dict[str, Any]] = {}
+
+
+def _db_cache_key(db_path: Optional[Path] = None) -> Optional[tuple[str, int]]:
+    target = Path(db_path or Config.DATABASE_PATH)
+    try:
+        if target.exists():
+            return (str(target.resolve()), int(target.stat().st_ino))
+    except OSError:
+        pass
+    return None
+
+
+def invalidate_analytics_cache(db_path: Optional[Path] = None) -> None:
+    target = Path(db_path or Config.DATABASE_PATH)
+    resolved = str(target.resolve())
+    with _ANALYTICS_LOCK:
+        stale = [k for k in _ANALYTICS_CACHE if k[0] == resolved]
+        for k in stale:
+            _ANALYTICS_CACHE.pop(k, None)
 
 
 def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
@@ -251,6 +273,7 @@ def seed_database(
             total_inserted += len(payload)
 
         conn.commit()
+        invalidate_analytics_cache(db_path)
         return total_inserted
 
 
@@ -316,6 +339,7 @@ def insert_review_record(
             ),
         )
         conn.commit()
+        invalidate_analytics_cache(db_path)
         return int(cur.lastrowid)
 
 
@@ -373,6 +397,7 @@ def insert_reviews_bulk(
             payload,
         )
         conn.commit()
+    invalidate_analytics_cache(db_path)
     return len(payload)
 
 
@@ -509,9 +534,12 @@ def query_reviews(
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
     with get_connection(db_path) as conn:
-        total = conn.execute(
-            f"SELECT COUNT(*) AS cnt FROM reviews {where_sql}", params
-        ).fetchone()["cnt"]
+        if where_sql:
+            total = conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM reviews {where_sql}", params
+            ).fetchone()["cnt"]
+        else:
+            total = None
         rows = conn.execute(
             f"""
             SELECT * FROM reviews {where_sql}
@@ -521,14 +549,13 @@ def query_reviews(
             params + [limit, offset],
         ).fetchall()
 
-        platforms = [
-            r["platform"]
-            for r in conn.execute("SELECT DISTINCT platform FROM reviews ORDER BY platform").fetchall()
-        ]
-        sources = [
-            r["source_type"]
-            for r in conn.execute("SELECT DISTINCT source_type FROM reviews ORDER BY source_type").fetchall()
-        ]
+    cached_analytics = get_dashboard_analytics(db_path=db_path)
+    if total is None:
+        total = cached_analytics["total_reviews"]
+    platforms = sorted(
+        p["platform"] for p in cached_analytics.get("platform_breakdown", [])
+    )
+    sources = sorted(cached_analytics.get("source_breakdown", {}).keys())
 
     return {
         "total": int(total),
@@ -615,8 +642,15 @@ def find_reviews_for_url(
 
 
 def get_dashboard_analytics(db_path: Optional[Path] = None) -> Dict[str, Any]:
-    """Compute aggregated KPIs, platform breakdown, aspect breakdown, and source counts via fast SQL."""
+    """Compute aggregated KPIs, platform breakdown, aspect breakdown, and source counts (cached until DB writes)."""
     init_db(db_path)
+    cache_key = _db_cache_key(db_path)
+    if cache_key is not None:
+        with _ANALYTICS_LOCK:
+            cached = _ANALYTICS_CACHE.get(cache_key)
+            if cached is not None:
+                return dict(cached)
+
     with get_connection(db_path) as conn:
         agg = conn.execute(
             """
@@ -696,7 +730,7 @@ def get_dashboard_analytics(db_path: Optional[Path] = None) -> Dict[str, Any]:
         "Support": {"Positive": int(agg["sup_pos"]), "Negative": int(agg["sup_neg"]), "Neutral": int(agg["sup_neu"])},
     }
 
-    return {
+    payload = {
         "total_reviews": total,
         "positive_count": pos_count,
         "negative_count": neg_count,
@@ -709,3 +743,8 @@ def get_dashboard_analytics(db_path: Optional[Path] = None) -> Dict[str, Any]:
         "aspect_breakdown": aspect_stats,
         "source_breakdown": source_stats,
     }
+    cache_key = _db_cache_key(db_path)
+    if cache_key is not None:
+        with _ANALYTICS_LOCK:
+            _ANALYTICS_CACHE[cache_key] = payload
+    return dict(payload)

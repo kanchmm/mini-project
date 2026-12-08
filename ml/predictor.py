@@ -99,14 +99,34 @@ class SentimentPredictor:
         cleaned_text = str(prep["cleaned_text"])
         input_type = self._benchmark.get("best_model_input_type", "tfidf")
 
+        # Extract aspect clauses upfront so review + clauses run in a single DistilBERT/TF-IDF forward pass
+        extracted = extract_aspect_clauses(normalized_text)
+        unique_clauses: List[str] = []
+        seen_clauses = set()
+        for info in extracted.values():
+            if info["mentioned"]:
+                for c in info["clauses"]:
+                    if c not in seen_clauses:
+                        seen_clauses.add(c)
+                        unique_clauses.append(c)
+
         if input_type == "raw_text":
-            probs = self._model.predict_proba([normalized_text])[0]
+            batch_inputs = [normalized_text] + [normalize_slang_and_typos(c) for c in unique_clauses]
+            prob_mat = np.asarray(self._model.predict_proba(batch_inputs))
+            probs = prob_mat[0]
+            clause_probs = dict(zip(unique_clauses, [float(p) for p in prob_mat[1:, 1]]))
         elif input_type == "tfidf_dense":
-            vec = self._tfidf.transform([cleaned_text]).toarray()
-            probs = self._model.predict_proba(vec)[0]
+            batch_clean = [cleaned_text] + [preprocess_text(c) for c in unique_clauses]
+            vec = self._tfidf.transform(batch_clean).toarray()
+            prob_mat = np.asarray(self._model.predict_proba(vec))
+            probs = prob_mat[0]
+            clause_probs = dict(zip(unique_clauses, [float(p) for p in prob_mat[1:, 1]]))
         else:
-            vec = self._tfidf.transform([cleaned_text])
-            probs = self._model.predict_proba(vec)[0]
+            batch_clean = [cleaned_text] + [preprocess_text(c) for c in unique_clauses]
+            vec = self._tfidf.transform(batch_clean)
+            prob_mat = np.asarray(self._model.predict_proba(vec))
+            probs = prob_mat[0]
+            clause_probs = dict(zip(unique_clauses, [float(p) for p in prob_mat[1:, 1]]))
 
         neg_prob = float(probs[0])
         pos_prob = float(probs[1])
@@ -117,7 +137,7 @@ class SentimentPredictor:
         aspects = analyze_aspect_sentiments(
             normalized_text,
             overall_sentiment=sentiment,
-            clause_scorer=self._score_texts_pos_prob,
+            precomputed_clause_probs=clause_probs,
         )
         quality = assess_review_quality(original_text)
         rating_mismatch = detect_rating_mismatch(rating, sentiment, confidence, aspects)
