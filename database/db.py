@@ -1,6 +1,7 @@
 """SQLite persistence layer: schema initialization, fast chunked seeding, and SQL analytics."""
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,17 +33,31 @@ def _aspect_code(aspects: Dict[str, Any], name: str) -> int:
     return 2
 
 
+_INITIALIZED_DB_KEYS: set[tuple[str, int]] = set()
+
+
 def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
     target = Path(db_path or Config.DATABASE_PATH)
     target.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(target))
+    conn = sqlite3.connect(str(target), timeout=30.0)
+    conn.execute("PRAGMA busy_timeout = 30000")
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db(db_path: Optional[Path] = None) -> None:
     """Create SQLite tables and indexes if they do not exist."""
-    with get_connection(db_path) as conn:
+    target = Path(db_path or Config.DATABASE_PATH)
+    resolved = str(target.resolve())
+    if target.exists():
+        try:
+            key = (resolved, int(target.stat().st_ino))
+            if key in _INITIALIZED_DB_KEYS:
+                return
+        except OSError:
+            pass
+
+    with get_connection(target) as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS reviews (
@@ -113,17 +128,22 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 """
             )
 
-        # Clean up legacy catalog uploads that accidentally used smartwatch brand names as platform
+        # Clean up legacy catalog uploads only if any still exist (avoids write lock on reads)
         legacy_brands = (
             "fire-boltt", "noise", "garmin", "pebble", "zebronics", "samsung",
             "boat", "apple", "fossil", "dizo", "gizmore", "fitbit", "huawei",
             "amazfit", "honor", "ambrane", "crossbeats", "hammer",
         )
         placeholders = ",".join("?" for _ in legacy_brands)
-        conn.execute(
-            f"UPDATE reviews SET platform = 'CSV Store' WHERE source_type = 'CSV Upload' AND LOWER(platform) IN ({placeholders})",
+        has_legacy = conn.execute(
+            f"SELECT 1 FROM reviews WHERE source_type = 'CSV Upload' AND LOWER(platform) IN ({placeholders}) LIMIT 1",
             legacy_brands,
-        )
+        ).fetchone()
+        if has_legacy:
+            conn.execute(
+                f"UPDATE reviews SET platform = 'CSV Store' WHERE source_type = 'CSV Upload' AND LOWER(platform) IN ({placeholders})",
+                legacy_brands,
+            )
 
         conn.execute(
             """
@@ -143,7 +163,14 @@ def init_db(db_path: Optional[Path] = None) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_platform ON reviews(platform)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_sentiment ON reviews(sentiment)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_source ON reviews(source_type)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_quality ON reviews(is_low_quality)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_mismatch ON reviews(is_rating_mismatch)")
         conn.commit()
+    try:
+        if target.exists():
+            _INITIALIZED_DB_KEYS.add((resolved, int(target.stat().st_ino)))
+    except OSError:
+        pass
 
 
 def seed_database(
@@ -429,8 +456,8 @@ def record_url_analysis(
 def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
     d = dict(row)
     try:
-        d["aspects"] = json.loads(d.pop("aspects_json", "{}"))
-    except json.JSONDecodeError:
+        d["aspects"] = json.loads(d.pop("aspects_json", None) or "{}")
+    except (json.JSONDecodeError, TypeError):
         d["aspects"] = {}
     d["is_low_quality"] = bool(d.get("is_low_quality", 0))
     mismatch_flag = bool(d.get("is_rating_mismatch", 0))
