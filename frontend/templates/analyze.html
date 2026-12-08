@@ -36,6 +36,11 @@
           3. Batch CSV Upload
         </button>
       </li>
+      <li class="nav-item" role="presentation">
+        <button class="gs-tab-btn" id="import-tab" data-bs-toggle="pill" data-bs-target="#import-pane" type="button" role="tab">
+          4. Paste Reviews / JSON
+        </button>
+      </li>
     </ul>
 
     <div class="tab-content">
@@ -81,32 +86,53 @@
           </p>
 
           <div class="row g-3 mb-3">
-            <div class="col-md-4">
+            <div class="col-md-3">
               <label class="form-label small text-black-50">Platform (optional if saving)</label>
               <input id="singlePlatform" type="text" class="form-control" value="Flipkart" />
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
               <label class="form-label small text-black-50">Product Name (optional)</label>
               <input id="singleProduct" type="text" class="form-control" value="Wireless Earbuds Pro" />
             </div>
+            <div class="col-md-2">
+              <label class="form-label small text-black-50">Star Rating (Mismatch Check)</label>
+              <select id="singleRating" class="form-select">
+                <option value="">None</option>
+                <option value="5">5 &#9733; Stars</option>
+                <option value="4">4 &#9733; Stars</option>
+                <option value="3">3 &#9733; Stars</option>
+                <option value="2">2 &#9733; Stars</option>
+                <option value="1">1 &#9733; Star</option>
+              </select>
+            </div>
             <div class="col-md-4">
-              <label class="form-label small text-black-50">Product URL (optional — caches review to URL)</label>
+              <label class="form-label small text-black-50">Product URL (optional &mdash; caches review to URL)</label>
               <input id="singleProductUrl" type="url" class="form-control" placeholder="https://..." />
             </div>
           </div>
 
           <textarea id="singleReviewInput" rows="4" class="form-control mb-3"
-            placeholder="Enter customer review text..."></textarea>
+            placeholder="Enter customer review text (English, Hinglish, or slang)..."></textarea>
 
           <div class="d-flex flex-wrap gap-2 mb-3">
             <span class="small text-black-50 align-self-center">Try samples:</span>
             <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-rating="5"
               data-text="Amazing sound quality and battery backup easily lasts 18 hours! Packaging was secure and delivery arrived a day early.">Positive Electronics</button>
             <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-rating="1"
               data-text="Worst purchase ever! Battery drains in 30 minutes, plastic quality broke on day two, and customer support refused replacement.">Negative Multi-Aspect</button>
             <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-rating="5"
+              data-text="Paisa vasool product! Awsm qlty and btry backup mast hai, super badiya performance.">Hinglish + Slang (#6)</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-rating="1"
+              data-text="Awesome sound quality and crisp build, really love the product performance, only delivery courier arrived very late.">1&#9733; Logistics-Only Mismatch (#7)</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-rating="5"
               data-text="<p>Great price and fast shipping</p> https://promo.example.com but battery durability could be better.">Mixed + HTML/URL</button>
             <button type="button" class="btn btn-sm btn-outline-secondary single-sample"
+              data-rating=""
               data-text="asdfghjkl zzzzzzz 123456 !!!">Low-Quality / Gibberish</button>
           </div>
 
@@ -156,6 +182,42 @@
         <div id="csvErrorBox" class="alert alert-danger d-none"></div>
         <div id="csvResultArea" class="d-none"></div>
       </div>
+
+      <!-- TAB 4: PASTE MULTI-REVIEW TEXT / JSON (#8 ANTI-BOT MITIGATION) -->
+      <div class="tab-pane fade" id="import-pane" role="tabpanel">
+        <div class="gs-card p-4 mb-4">
+          <h2 class="h5 fw-bold text-dark mb-1">Direct Multi-Review Text / JSON Importer</h2>
+          <p class="small text-black-50 mb-3">
+            Overcomes external scraping &amp; anti-bot walls cleanly (#8): copy reviews from Flipkart, Myntra, Meesho, Ajio, or any site &mdash; paste one per line (optional <code>5 | review</code> star prefix) or paste a JSON review array to analyze, aspect-score, mismatch-check, and cache to SQLite.
+          </p>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-3">
+              <label class="form-label small text-black-50">Platform (optional)</label>
+              <input id="importPlatform" type="text" class="form-control" placeholder="e.g., Flipkart" />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small text-black-50">Product Name (optional)</label>
+              <input id="importProduct" type="text" class="form-control" placeholder="e.g., boAt Rockerz 450" />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small text-black-50">Link Product URL (optional &mdash; caches for URL lookup)</label>
+              <input id="importProductUrl" type="url" class="form-control" placeholder="https://www.flipkart.com/..." />
+            </div>
+          </div>
+
+          <textarea id="importRawInput" rows="6" class="form-control mb-3"
+            placeholder="5 | Paisa vasool headphones! Awsm sound quality and great battery backup.&#10;1 | Delivery courier arrived 4 days late, though headphone quality is super crisp.&#10;1 | Bakwas product, plastic broke in two days. Total waste of money."></textarea>
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <button type="button" id="fillImportSampleBtn" class="btn btn-sm btn-outline-secondary">Load Sample Multi-Store Mix</button>
+            <button type="button" id="runImportBtn" class="btn btn-primary">Analyze &amp; Cache Pasted Reviews</button>
+          </div>
+        </div>
+
+        <div id="importErrorBox" class="alert alert-danger d-none"></div>
+        <div id="importResultArea" class="d-none"></div>
+      </div>
     </div>
   </div>
 </section>
@@ -169,6 +231,8 @@
     new bootstrap.Tab(document.getElementById("single-tab")).show();
   } else if (tabParam === "csv") {
     new bootstrap.Tab(document.getElementById("csv-tab")).show();
+  } else if (tabParam === "import") {
+    new bootstrap.Tab(document.getElementById("import-tab")).show();
   }
 
   function renderAspectPills(aspects) {
@@ -231,6 +295,12 @@
         const qBadge = r.is_low_quality
           ? `<span class="badge rounded-pill badge-gs-warn">Low-Quality / Gibberish Warning</span>`
           : `<span class="badge rounded-pill badge-gs-mode">Verified Quality</span>`;
+        const mBadge = (r.is_rating_mismatch || (r.rating_mismatch && r.rating_mismatch.is_mismatch))
+          ? `<span class="badge rounded-pill badge-gs-warn">${(r.mismatch_note || (r.rating_mismatch && r.rating_mismatch.note) || "Rating Mismatch")}</span>`
+          : "";
+        const normNote = r.slang_normalized
+          ? `<div class="small text-primary mb-2"><strong>Hinglish / Typo Normalized:</strong> ${r.normalized_text}</div>`
+          : "";
         return `
           <div class="p-3 rounded border bg-light mb-3">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
@@ -239,10 +309,12 @@
                 <span class="badge rounded-pill badge-gs-purple">${r.platform}</span>
                 <span class="badge rounded-pill border border-secondary text-secondary">${r.source_type}</span>
                 ${qBadge}
+                ${mBadge}
               </div>
-              <small class="text-black-50">${r.product_name}</small>
+              <small class="text-black-50">${r.product_name}${r.rating ? ` &bull; ${r.rating}&#9733;` : ""}</small>
             </div>
             <p class="text-dark mb-2">${r.original_text}</p>
+            ${normNote}
             <div class="code-snippet-gs mb-2"><strong class="text-primary">Cleaned/Stemmed:</strong> ${r.cleaned_text}</div>
             <div>${renderAspectPills(r.aspects)}</div>
           </div>
@@ -288,11 +360,15 @@
   document.querySelectorAll(".single-sample").forEach(b => {
     b.addEventListener("click", () => {
       document.getElementById("singleReviewInput").value = b.dataset.text;
+      if (b.dataset.rating !== undefined) {
+        document.getElementById("singleRating").value = b.dataset.rating;
+      }
     });
   });
 
   document.getElementById("predictSingleBtn").addEventListener("click", async () => {
     const text = document.getElementById("singleReviewInput").value.trim();
+    const ratingVal = document.getElementById("singleRating").value;
     const errBox = document.getElementById("singleErrorBox");
     const area = document.getElementById("singleResultArea");
     errBox.classList.add("d-none");
@@ -304,6 +380,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text,
+          rating: ratingVal ? parseFloat(ratingVal) : null,
           platform: document.getElementById("singlePlatform").value.trim(),
           product_name: document.getElementById("singleProduct").value.trim(),
           product_url: document.getElementById("singleProductUrl").value.trim(),
@@ -317,6 +394,12 @@
       const qHtml = d.quality.is_low_quality
         ? `<div class="alert alert-warning py-2 px-3 small mb-3"><strong>${d.quality.badge}:</strong> ${d.quality.reasons.join(" ")}</div>`
         : `<span class="badge rounded-pill badge-gs-mode px-3 py-2">${d.quality.badge} (Score: ${d.quality.quality_score}/100)</span>`;
+      const mismatchHtml = (d.rating_mismatch && d.rating_mismatch.is_mismatch)
+        ? `<div class="alert alert-danger py-2 px-3 small mb-3"><strong>Mismatch Alert (#7):</strong> ${d.rating_mismatch.note}</div>`
+        : "";
+      const normHtml = d.slang_normalized
+        ? `<div class="alert alert-info py-2 px-3 small mb-3"><strong>Hinglish / Slang Normalized (#6):</strong> ${d.normalized_text}</div>`
+        : "";
 
       const aspectRows = Object.entries(d.aspects).map(([asp, info]) => {
         const badge = !info.mentioned
@@ -364,6 +447,8 @@
           </div>
 
           <div class="mb-3">${qHtml}</div>
+          ${mismatchHtml}
+          ${normHtml}
 
           <div class="row g-3 mb-4">
             <div class="col-md-6">
@@ -490,6 +575,98 @@
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = "Upload & Analyze CSV Batch";
+    }
+  });
+
+  // Tab 4: Paste Multi-Review Text / JSON (#8)
+  document.getElementById("fillImportSampleBtn").addEventListener("click", () => {
+    document.getElementById("importPlatform").value = "Flipkart";
+    document.getElementById("importProduct").value = "boAt Rockerz 450 Wireless";
+    document.getElementById("importRawInput").value = [
+      "5 | Paisa vasool headphones! Awsm sound qlty and btry backup mast hai.",
+      "1 | Delivery courier arrived 4 days late, though headphone quality is super good.",
+      "1 | Bakwas build quality, broken plastic in 2 days. Total waste of money.",
+      "5 | Gud product bcz price was affordable and very comfortable."
+    ].join("\n");
+  });
+
+  document.getElementById("runImportBtn").addEventListener("click", async () => {
+    const errBox = document.getElementById("importErrorBox");
+    const area = document.getElementById("importResultArea");
+    errBox.classList.add("d-none");
+    area.classList.add("d-none");
+
+    const btn = document.getElementById("runImportBtn");
+    btn.disabled = true;
+    btn.textContent = "Analyzing Reviews...";
+    try {
+      const res = await fetch("/api/import-reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          raw_input: document.getElementById("importRawInput").value,
+          platform: document.getElementById("importPlatform").value.trim(),
+          product_name: document.getElementById("importProduct").value.trim(),
+          product_url: document.getElementById("importProductUrl").value.trim(),
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Import failed.");
+
+      const s = data.summary;
+      const cards = data.reviews.map(r => {
+        const sCls = r.sentiment === "Positive" ? "badge-gs-pos" : "badge-gs-neg";
+        const mBadge = (r.rating_mismatch && r.rating_mismatch.is_mismatch)
+          ? `<span class="badge rounded-pill badge-gs-warn">${r.rating_mismatch.note}</span>`
+          : "";
+        const normNote = r.slang_normalized
+          ? `<div class="small text-primary mb-2"><strong>Normalized (#6):</strong> ${r.normalized_text}</div>`
+          : "";
+        return `
+          <div class="p-3 rounded border bg-light mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <span class="badge rounded-pill ${sCls}">${r.sentiment} (${r.confidence}%)</span>
+                <span class="badge rounded-pill badge-gs-purple">${r.platform}</span>
+                ${mBadge}
+              </div>
+              <small class="text-black-50">${r.rating ? `${r.rating}&#9733;` : ""}</small>
+            </div>
+            <p class="text-dark mb-2">${r.original_text}</p>
+            ${normNote}
+            <div>${renderAspectPills(r.aspects)}</div>
+          </div>
+        `;
+      }).join("");
+
+      area.innerHTML = `
+        <div class="gs-card p-4 mb-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <h3 class="h5 fw-bold text-dark mb-1">${data.product.platform}: ${data.product.product_name}</h3>
+              <div class="small text-black-50">Imported &amp; saved <strong>${data.saved_count}</strong> review(s) to SQLite (${data.data_mode})</div>
+            </div>
+            <span class="badge rounded-pill badge-gs-mode px-3 py-2">${data.data_mode}</span>
+          </div>
+          <div class="row g-2">
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Analyzed</div><div class="fs-4 fw-bold text-dark">${s.total}</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Positive</div><div class="fs-4 fw-bold text-success">${s.positive_pct}%</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Negative</div><div class="fs-4 fw-bold text-danger">${s.negative_pct}%</div></div></div>
+            <div class="col-6 col-md-3"><div class="p-3 rounded border bg-light"><div class="small text-black-50">Mismatches (#7)</div><div class="fs-4 fw-bold text-warning">${s.mismatch_count || 0}</div></div></div>
+          </div>
+        </div>
+        <div class="gs-card p-4">
+          <h4 class="h6 fw-bold text-dark mb-3">Analyzed Imported Reviews</h4>
+          ${cards}
+        </div>
+      `;
+      area.classList.remove("d-none");
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove("d-none");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Analyze & Cache Pasted Reviews";
     }
   });
 </script>

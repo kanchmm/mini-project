@@ -49,7 +49,8 @@
         <div class="gs-card p-4 h-100">
           <div class="small text-uppercase text-black-50 fw-bold">Avg Model Confidence</div>
           <div class="fs-2 fw-bold text-dark">{{ analytics.avg_confidence }}%</div>
-          <div class="small text-warning fw-semibold">{{ analytics.low_quality_count }} Quality Warnings Detected</div>
+          <div class="small text-warning fw-semibold">{{ analytics.low_quality_count }} Quality Warnings</div>
+          <div class="small"><a href="{{ url_for('main.reviews', mismatch_only='true') }}" class="text-danger fw-semibold text-decoration-none">{{ analytics.rating_mismatch_count }} Rating&ndash;Text Mismatches &rarr;</a></div>
         </div>
       </div>
     </div>

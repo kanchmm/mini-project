@@ -2,8 +2,9 @@
 
 import csv
 import io
+import json
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from flask import Blueprint, Response, jsonify, render_template, request
 
@@ -18,7 +19,7 @@ from database.db import (
     query_reviews,
     record_url_analysis,
 )
-from ml.insights import parse_ecommerce_url
+from ml.insights import detect_rating_mismatch, parse_ecommerce_url
 from ml.predictor import predictor
 from ml.trainer import train_and_evaluate
 
@@ -198,6 +199,9 @@ def _summarize_review_batch(reviews: List[Dict[str, Any]]) -> Dict[str, Any]:
     pos = sum(1 for r in reviews if r.get("sentiment") == "Positive")
     neg = total - pos
     low_q = sum(1 for r in reviews if r.get("is_low_quality") or r.get("quality", {}).get("is_low_quality"))
+    mismatch_cnt = sum(
+        1 for r in reviews if r.get("is_rating_mismatch") or r.get("rating_mismatch", {}).get("is_mismatch")
+    )
     avg_conf = round(sum(float(r.get("confidence", 0.0)) for r in reviews) / max(1, total), 1)
 
     aspect_summary: Dict[str, Dict[str, int]] = {
@@ -223,6 +227,7 @@ def _summarize_review_batch(reviews: List[Dict[str, Any]]) -> Dict[str, Any]:
         "positive_pct": round(pos * 100.0 / max(1, total), 1),
         "negative_pct": round(neg * 100.0 / max(1, total), 1),
         "low_quality_count": low_q,
+        "mismatch_count": mismatch_cnt,
         "avg_confidence": avg_conf,
         "aspect_summary": aspect_summary,
     }
@@ -270,6 +275,7 @@ def reviews():
     source_type = request.args.get("source_type", "all")
     search = request.args.get("search", "").strip()
     quality_only = request.args.get("quality_only", "false").lower() == "true"
+    mismatch_only = request.args.get("mismatch_only", "false").lower() == "true"
 
     data = query_reviews(
         platform=platform,
@@ -277,6 +283,7 @@ def reviews():
         source_type=source_type,
         search=search,
         quality_only=quality_only,
+        mismatch_only=mismatch_only,
         limit=200,
     )
     return render_template(
@@ -288,6 +295,7 @@ def reviews():
             "source_type": source_type,
             "search": search,
             "quality_only": quality_only,
+            "mismatch_only": mismatch_only,
         },
     )
 
@@ -324,7 +332,15 @@ def api_predict():
     if not text:
         return jsonify({"error": "Review text is required."}), 400
 
-    result = predictor.predict_one(text)
+    raw_rating = payload.get("rating")
+    rating_val: Optional[float] = None
+    if raw_rating is not None and str(raw_rating).strip() != "":
+        try:
+            rating_val = float(raw_rating)
+        except (TypeError, ValueError):
+            rating_val = None
+
+    result = predictor.predict_one(text, rating=rating_val)
 
     if payload.get("save", False):
         product_url = str(payload.get("product_url", "")).strip()
@@ -349,6 +365,7 @@ def api_predict():
                 "product_name": product_name,
                 "product_id": product_id,
                 "product_url": product_url,
+                "rating": rating_val,
                 "original_text": result["original_text"],
                 "cleaned_text": result["cleaned_text"],
                 "sentiment": result["sentiment"],
@@ -356,6 +373,7 @@ def api_predict():
                 "confidence": result["confidence"],
                 "aspects": result["aspects"],
                 "quality": result["quality"],
+                "rating_mismatch": result["rating_mismatch"],
                 "source_type": "Live Prediction",
             }
         )
@@ -383,29 +401,40 @@ def api_analyze_url():
             api_key=Config.LIVE_REVIEW_API_KEY,
             api_host=Config.LIVE_REVIEW_API_HOST,
             max_pages=Config.LIVE_API_MAX_PAGES,
+            cookie=Config.AMAZON_REVIEW_COOKIE,
         )
         if live_res.get("ok"):
             if live_res.get("product_title"):
                 parsed_url["product_name"] = live_res["product_title"]
             raw_live = live_res["reviews"]
-            scored = predictor.predict_batch([r["original_text"] for r in raw_live])
+            scored = predictor.predict_batch(
+                [r["original_text"] for r in raw_live],
+                ratings=[r.get("rating") for r in raw_live],
+            )
             for idx, r in enumerate(raw_live):
                 r["sentiment"] = scored[idx]["sentiment"]
                 r["label"] = scored[idx]["label"]
                 r["confidence"] = scored[idx]["confidence"]
+                r["normalized_text"] = scored[idx]["normalized_text"]
+                r["slang_normalized"] = scored[idx]["slang_normalized"]
                 r["cleaned_text"] = scored[idx]["cleaned_text"]
                 r["aspects"] = scored[idx]["aspects"]
                 r["quality"] = scored[idx]["quality"]
                 r["is_low_quality"] = scored[idx]["quality"]["is_low_quality"]
+                r["rating_mismatch"] = scored[idx]["rating_mismatch"]
+                r["is_rating_mismatch"] = scored[idx]["rating_mismatch"]["is_mismatch"]
+                r["mismatch_note"] = scored[idx]["rating_mismatch"]["note"]
             insert_live_reviews_dedup(raw_live, product_id=parsed_url["product_id"])
             reviews_list = raw_live
             already_scored = True
             data_mode = "Live API"
             total_ratings = live_res.get("total_ratings")
             ratings_note = f" (out of {total_ratings:,} total Amazon ratings)" if isinstance(total_ratings, int) else ""
+            slices = live_res.get("sampling_slices") or []
+            slice_note = f" using multi-slice {', '.join(slices)}" if len(slices) > 1 else ""
             mode_reason = (
-                f"Fetched {len(reviews_list)} live verified review(s) across {live_res.get('pages_fetched', 1)} page(s) "
-                f"via Real-Time Amazon Data API ({live_res['country']} / ASIN {parsed_url['product_id']}){ratings_note} and cached to SQLite."
+                f"Fetched {len(reviews_list)} live verified review(s) across {live_res.get('pages_fetched', 1)} page(s)"
+                f"{slice_note} via Real-Time Amazon Data API ({live_res['country']} / ASIN {parsed_url['product_id']}){ratings_note} and cached to SQLite."
             )
         else:
             lookup = find_reviews_for_url(parsed_url)
@@ -422,14 +451,22 @@ def api_analyze_url():
 
     # Re-score non-live reviews with the currently active best model for consistent probabilities
     if reviews_list and not already_scored:
-        scored = predictor.predict_batch([r["original_text"] for r in reviews_list])
+        scored = predictor.predict_batch(
+            [r["original_text"] for r in reviews_list],
+            ratings=[r.get("rating") for r in reviews_list],
+        )
         for idx, r in enumerate(reviews_list):
             r["sentiment"] = scored[idx]["sentiment"]
             r["confidence"] = scored[idx]["confidence"]
+            r["normalized_text"] = scored[idx]["normalized_text"]
+            r["slang_normalized"] = scored[idx]["slang_normalized"]
             r["cleaned_text"] = scored[idx]["cleaned_text"]
             r["aspects"] = scored[idx]["aspects"]
             r["quality"] = scored[idx]["quality"]
             r["is_low_quality"] = scored[idx]["quality"]["is_low_quality"]
+            r["rating_mismatch"] = scored[idx]["rating_mismatch"]
+            r["is_rating_mismatch"] = scored[idx]["rating_mismatch"]["is_mismatch"]
+            r["mismatch_note"] = scored[idx]["rating_mismatch"]["note"]
 
     summary = _summarize_review_batch(reviews_list)
     return jsonify(
@@ -550,7 +587,10 @@ def api_upload_csv():
     if not rows_input:
         return jsonify({"error": "No non-empty review rows found in the uploaded CSV."}), 400
 
-    predictions = predictor.predict_batch([r["original_text"] for r in rows_input])
+    predictions = predictor.predict_batch(
+        [r["original_text"] for r in rows_input],
+        ratings=[r["rating"] for r in rows_input],
+    )
     enriched: List[Dict[str, Any]] = []
     for idx, pred in enumerate(predictions):
         meta = rows_input[idx]
@@ -565,6 +605,8 @@ def api_upload_csv():
                 "product_url": optional_url,
                 "source_type": "CSV Upload",
                 "is_low_quality": pred["quality"]["is_low_quality"],
+                "is_rating_mismatch": pred["rating_mismatch"]["is_mismatch"],
+                "mismatch_note": pred["rating_mismatch"]["note"],
             }
         )
 
@@ -581,6 +623,138 @@ def api_upload_csv():
             "saved_count": saved_count,
             "summary": summary,
             "reviews": enriched[:100],
+        }
+    )
+
+
+def _parse_pasted_reviews(raw_input: str) -> List[Dict[str, Any]]:
+    """Parse pasted JSON array or multi-line text (with optional 'N★ | review' prefix) into review dicts."""
+    stripped = (raw_input or "").strip()
+    if not stripped:
+        return []
+
+    parsed_items: List[Dict[str, Any]] = []
+    if stripped.startswith("[") or stripped.startswith("{"):
+        try:
+            obj = json.loads(stripped)
+            if isinstance(obj, dict):
+                obj = obj.get("reviews") or obj.get("data") or [obj]
+            if isinstance(obj, list):
+                for entry in obj:
+                    if isinstance(entry, str) and entry.strip():
+                        parsed_items.append({"text": entry.strip(), "rating": None})
+                    elif isinstance(entry, dict):
+                        txt = str(
+                            entry.get("review_text")
+                            or entry.get("review_comment")
+                            or entry.get("text")
+                            or entry.get("review")
+                            or entry.get("original_text")
+                            or ""
+                        ).strip()
+                        title = str(entry.get("review_title") or entry.get("title") or "").strip()
+                        full_txt = f"{title}. {txt}".strip(". ") if title and title not in txt else (txt or title)
+                        if not full_txt:
+                            continue
+                        raw_r = entry.get("rating") or entry.get("review_star_rating") or entry.get("stars")
+                        r_val: Optional[float] = None
+                        if raw_r is not None:
+                            try:
+                                r_val = float(str(raw_r).split()[0])
+                            except (ValueError, IndexError):
+                                r_val = None
+                        parsed_items.append({"text": full_txt, "rating": r_val})
+                if parsed_items:
+                    return parsed_items
+        except ValueError:
+            pass
+
+    # Fallback: line-by-line parsing supporting optional "5 | Great product" or "1★ | Bad product"
+    line_rating_re = re.compile(r"^\s*([1-5](?:\.\d)?)\s*(?:★|stars?|/5)?\s*[|:\-]\s*(.+)$", re.IGNORECASE)
+    for line in stripped.splitlines():
+        clean_line = line.strip()
+        if not clean_line:
+            continue
+        m = line_rating_re.match(clean_line)
+        if m:
+            parsed_items.append({"text": m.group(2).strip(), "rating": float(m.group(1))})
+        else:
+            parsed_items.append({"text": clean_line, "rating": None})
+    return parsed_items
+
+
+@main_bp.route("/api/import-reviews", methods=["POST"])
+def api_import_reviews():
+    """
+    Analyze & persist pasted multi-review text or JSON from any restricted storefront
+    (Flipkart, Myntra, Meesho, Ajio, Amazon, etc.) without browser scraping (#8).
+    """
+    payload = request.get_json(silent=True) or {}
+    raw_input = str(payload.get("raw_input", "") or payload.get("text", "")).strip()
+    parsed_items = _parse_pasted_reviews(raw_input)
+    if not parsed_items:
+        return jsonify({"error": "Please paste at least one review line or a valid JSON review array."}), 400
+
+    parsed_items = parsed_items[:200]
+    product_url = str(payload.get("product_url", "")).strip()
+    platform = str(payload.get("platform", "")).strip() or "Direct Import"
+    product_name = str(payload.get("product_name", "")).strip() or "Imported Product"
+    category = str(payload.get("category", "")).strip() or "General"
+    product_id = ""
+    parsed_meta: Optional[Dict[str, Any]] = None
+
+    if product_url:
+        try:
+            parsed_meta = parse_ecommerce_url(product_url)
+            platform = str(payload.get("platform", "")).strip() or parsed_meta["platform"]
+            product_name = str(payload.get("product_name", "")).strip() or parsed_meta["product_name"]
+            category = str(payload.get("category", "")).strip() or parsed_meta["inferred_category"]
+            product_id = parsed_meta["product_id"]
+        except ValueError:
+            pass
+
+    predictions = predictor.predict_batch(
+        [item["text"] for item in parsed_items],
+        ratings=[item["rating"] for item in parsed_items],
+    )
+    enriched: List[Dict[str, Any]] = []
+    for idx, pred in enumerate(predictions):
+        enriched.append(
+            {
+                **pred,
+                "platform": platform,
+                "product_name": product_name,
+                "category": category,
+                "rating": parsed_items[idx]["rating"],
+                "product_id": product_id,
+                "product_url": product_url,
+                "source_type": "Direct Import",
+                "is_low_quality": pred["quality"]["is_low_quality"],
+                "is_rating_mismatch": pred["rating_mismatch"]["is_mismatch"],
+                "mismatch_note": pred["rating_mismatch"]["note"],
+            }
+        )
+
+    from database.db import insert_reviews_bulk
+
+    saved_count = insert_reviews_bulk(enriched)
+    if parsed_meta is not None:
+        record_url_analysis(parsed_meta, "Direct Import")
+    summary = _summarize_review_batch(enriched)
+
+    return jsonify(
+        {
+            "data_mode": "Direct Import",
+            "saved_count": saved_count,
+            "product": {
+                "platform": platform,
+                "product_name": product_name,
+                "category": category,
+                "product_id": product_id,
+                "product_url": product_url,
+            },
+            "summary": summary,
+            "reviews": enriched,
         }
     )
 
@@ -625,6 +799,7 @@ def api_reviews():
         source_type=request.args.get("source_type", "all"),
         search=request.args.get("search", "").strip(),
         quality_only=request.args.get("quality_only", "false").lower() == "true",
+        mismatch_only=request.args.get("mismatch_only", "false").lower() == "true",
         limit=int(request.args.get("limit", 100)),
         offset=int(request.args.get("offset", 0)),
     )

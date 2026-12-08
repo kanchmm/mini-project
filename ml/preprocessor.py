@@ -58,6 +58,159 @@ HTML_TAG_RE = re.compile(r"<[^>]+>")
 URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 NON_ALPHA_RE = re.compile(r"[^a-z\s]")
 WHITESPACE_RE = re.compile(r"\s+")
+# Collapse 3+ consecutive identical letters: keep double for [eo] (e.g. goooood -> good, sweeeet -> sweet), single for others (baddd -> bad)
+ELONGATED_EO_RE = re.compile(r"([eoEO])\1{2,}")
+ELONGATED_OTHER_RE = re.compile(r"([a-df-np-zA-DF-NP-Z])\1{2,}")
+
+# Zero-RAM Normalization Map for Code-Mixed Hinglish, E-Commerce Shorthand, and Common Typos
+SLANG_TYPO_MAP: Dict[str, str] = {
+    # Negative Hinglish / Indian code-mixed review phrases
+    "paisa barbad": "waste of money",
+    "paisa barbaad": "waste of money",
+    "paise barbad": "waste of money",
+    "paise barbaad": "waste of money",
+    "behad kharab": "very bad",
+    "bahut kharab": "very bad",
+    "bahut bekar": "very useless bad",
+    "bekar hai": "is useless bad",
+    "bakwas hai": "is nonsense terrible",
+    "ghatiya hai": "is terrible cheap",
+    "mat kharidna": "do not buy",
+    "mat lena": "do not buy",
+    "mat lo": "do not buy",
+    "bakwas": "nonsense terrible",
+    "bakwaas": "nonsense terrible",
+    "bekar": "useless bad",
+    "bekaar": "useless bad",
+    "ghatiya": "terrible cheap",
+    "ghatia": "terrible cheap",
+    "kharab": "bad defective",
+    "kharaab": "bad defective",
+    "nakli": "fake counterfeit",
+    "naqli": "fake counterfeit",
+    "farzi": "fake scam",
+    "wahiyat": "awful pathetic",
+    "wahiyaat": "awful pathetic",
+    "faltu": "useless waste",
+    "faaltu": "useless waste",
+    "raddi": "rubbish useless",
+    "kachra": "trash garbage",
+    "dhoka": "scam cheated",
+    "nahi": "not",
+    "nhi": "not",
+    # Positive Hinglish / Indian code-mixed review phrases
+    "paisa vasool": "worth the money",
+    "paisa wasool": "worth the money",
+    "paise vasool": "worth the money",
+    "paisa wasul": "worth the money",
+    "bahut accha": "very good",
+    "bahut achha": "very good",
+    "bahut badhiya": "very good",
+    "accha hai": "is good",
+    "achha hai": "is good",
+    "mast hai": "is awesome great",
+    "kharid lo": "buy it good",
+    "le lo": "buy it good",
+    "zabardast": "awesome fantastic",
+    "jabardast": "awesome fantastic",
+    "shandar": "superb wonderful",
+    "shaandaar": "superb wonderful",
+    "lajawab": "excellent superb",
+    "laajawab": "excellent superb",
+    "jhakkas": "awesome great",
+    "jhakas": "awesome great",
+    "badhiya": "great good",
+    "badiya": "great good",
+    "badiyaa": "great good",
+    "damdar": "powerful solid",
+    "kadak": "superb crisp",
+    "accha": "good nice",
+    "achha": "good nice",
+    "acha": "good nice",
+    "mast": "awesome great",
+    "asli": "genuine authentic",
+    "sahi": "good right",
+    # E-commerce shorthand, SMS slang, and frequent customer typos
+    "disppointed": "disappointed",
+    "disapointed": "disappointed",
+    "disppointing": "disappointing",
+    "disapointing": "disappointing",
+    "qualitiy": "quality",
+    "qualty": "quality",
+    "recieved": "received",
+    "recvd": "received",
+    "rcvd": "received",
+    "recd": "received",
+    "delvry": "delivery",
+    "dlvry": "delivery",
+    "delivry": "delivery",
+    "delevry": "delivery",
+    "btry": "battery",
+    "batry": "battery",
+    "batery": "battery",
+    "qlty": "quality",
+    "prdct": "product",
+    "prodct": "product",
+    "defctv": "defective",
+    "defct": "defective",
+    "dmgd": "damaged",
+    "pckg": "package",
+    "packg": "package",
+    "pkg": "package",
+    "wrkng": "working",
+    "sprt": "support",
+    "awsm": "awesome",
+    "awsome": "awesome",
+    "awsum": "awesome",
+    "osm": "awesome",
+    "wrost": "worst",
+    "wrst": "worst",
+    "worste": "worst",
+    "gr8": "great",
+    "graet": "great",
+    "grt": "great",
+    "gud": "good",
+    "gudd": "good",
+    "nyc": "nice",
+    "nyce": "nice",
+    "luv": "love",
+    "soo": "so",
+    "vry": "very",
+    "wrth": "worth",
+    "expnsv": "expensive",
+    "bcz": "because",
+    "coz": "because",
+    "cuz": "because",
+    "nvr": "never",
+    "dnt": "dont",
+    "cnt": "cant",
+    "pls": "please",
+    "plz": "please",
+    "thx": "thanks",
+    "thnx": "thanks",
+}
+
+SLANG_TYPO_RE = re.compile(
+    r"\b(" + "|".join(re.escape(k) for k in sorted(SLANG_TYPO_MAP, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def normalize_slang_and_typos(text: str) -> str:
+    """
+    Normalize elongated characters, Hinglish code-mixed phrases, and e-commerce
+    slang/typos into clean English cues for Stage 2 & DistilBERT tokenization.
+    """
+    raw = "" if text is None else str(text)
+    if not raw.strip():
+        return raw
+    collapsed = ELONGATED_EO_RE.sub(r"\1\1", raw)
+    collapsed = ELONGATED_OTHER_RE.sub(r"\1", collapsed)
+    normalized = SLANG_TYPO_RE.sub(
+        lambda m: SLANG_TYPO_MAP.get(m.group(0).lower(), m.group(0)),
+        collapsed,
+    )
+    return WHITESPACE_RE.sub(" ", normalized).strip()
 
 
 def _load_stopwords() -> tuple[set[str], str]:
@@ -101,16 +254,18 @@ def clean_and_preprocess(text: str) -> Dict[str, object]:
     Steps:
     1. Unescape HTML entities and strip HTML tags.
     2. Remove URLs.
-    3. Lowercase and normalize contractions (e.g., don't -> dont).
-    4. Remove symbols, punctuation, and digits.
-    5. Remove English stopwords (preserving negation words).
-    6. Apply Porter stemming.
+    3. Normalize Hinglish phrases, slang, elongated letters, and common typos.
+    4. Lowercase and normalize contractions (e.g., don't -> dont).
+    5. Remove symbols, punctuation, and digits.
+    6. Remove English stopwords (preserving negation words).
+    7. Apply Porter stemming.
     """
     original_text = "" if text is None else str(text)
     step_unescaped = html.unescape(original_text)
     step_no_html = HTML_TAG_RE.sub(" ", step_unescaped)
     step_no_url = URL_RE.sub(" ", step_no_html)
-    step_lower = step_no_url.lower().replace("'", "")
+    normalized_text = normalize_slang_and_typos(step_no_url)
+    step_lower = normalized_text.lower().replace("'", "")
     step_alpha = NON_ALPHA_RE.sub(" ", step_lower)
     step_normalized = WHITESPACE_RE.sub(" ", step_alpha).strip()
 
@@ -123,6 +278,8 @@ def clean_and_preprocess(text: str) -> Dict[str, object]:
 
     return {
         "original_text": original_text,
+        "normalized_text": normalized_text if normalized_text else original_text,
+        "slang_normalized": normalized_text.strip() != original_text.strip(),
         "cleaned_text": cleaned_text,
         "raw_token_count": len(raw_tokens),
         "filtered_token_count": len(filtered_tokens),

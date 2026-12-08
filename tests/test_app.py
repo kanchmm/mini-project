@@ -280,3 +280,116 @@ def test_neural_clause_absa_mixed_contrast_review(client):
     assert aspects["Battery"]["mentioned"] is True
     assert aspects["Battery"]["sentiment"] == "Negative"
     assert aspects["Battery"]["method"] == "neural_clause"
+
+
+def test_hinglish_prediction_and_rating_mismatch_persistence(client):
+    res_pos = client.post(
+        "/api/predict",
+        json={
+            "text": "Paisa vasool product! Awsm qlty and btry backup mast hai.",
+            "rating": 5,
+            "save": False,
+        },
+    )
+    assert res_pos.status_code == 200
+    pos_data = res_pos.get_json()
+    assert pos_data["slang_normalized"] is True
+    assert pos_data["sentiment"] == "Positive"
+    assert pos_data["rating_mismatch"]["is_mismatch"] is False
+
+    res_mismatch = client.post(
+        "/api/predict",
+        json={
+            "text": "Awesome sound quality and crisp display, only delivery courier arrived terribly late.",
+            "rating": 1,
+            "product_name": "Courier Test Buds",
+            "save": True,
+        },
+    )
+    assert res_mismatch.status_code == 200
+    mm_data = res_mismatch.get_json()
+    assert mm_data["rating_mismatch"]["is_mismatch"] is True
+    assert mm_data["rating_mismatch"]["mismatch_type"] == "logistics_only"
+
+    rev_res = client.get("/api/reviews?mismatch_only=true")
+    assert rev_res.status_code == 200
+    assert any(r["id"] == mm_data["saved_id"] for r in rev_res.get_json()["reviews"])
+
+    dash_res = client.get("/api/dashboard")
+    assert dash_res.status_code == 200
+    assert dash_res.get_json()["analytics"]["rating_mismatch_count"] >= 1
+
+
+def test_amazon_page1_multislice_fallback_and_direct_import(client, monkeypatch):
+    from config import Config
+    import backend.live_api as live_api
+
+    class _BlockedPage2Resp:
+        def __init__(self, params):
+            page = params.get("page", "1")
+            sort_by = params.get("sort_by", "TOP_REVIEWS")
+            star_rating = params.get("star_rating", "ALL")
+            if page != "1":
+                self.status_code = 503
+                self._payload = {"status": "ERROR"}
+                return
+            self.status_code = 200
+            if sort_by == "MOST_RECENT":
+                revs = [{"product_title": "Sony WH-1000XM5", "review_title": "Recent gem", "review_comment": "Superb ANC quality.", "review_star_rating": "5.0 out of 5 stars"}]
+            elif star_rating == "CRITICAL":
+                revs = [{"product_title": "Sony WH-1000XM5", "review_title": "Too pricey", "review_comment": "Awful clamp force and defective hinge.", "review_star_rating": "1.0 out of 5 stars"}]
+            elif star_rating == "POSITIVE":
+                revs = [{"product_title": "Sony WH-1000XM5", "review_title": "Best sound", "review_comment": "Crisp audio and long battery life.", "review_star_rating": "5.0 out of 5 stars"}]
+            else:
+                revs = [{"product_title": "Sony WH-1000XM5", "review_title": "Top pick", "review_comment": "Great noise cancellation overall.", "review_star_rating": "5.0 out of 5 stars"}]
+            self._payload = {
+                "status": "OK",
+                "data": {"asin": "B09XS7JWHH", "country": "US", "total_ratings": 14000, "reviews": revs},
+            }
+
+        def json(self):
+            return self._payload
+
+    monkeypatch.setattr(Config, "LIVE_REVIEW_API_KEY", "test-rapidapi-key")
+    monkeypatch.setattr(Config, "LIVE_API_MAX_PAGES", 5)
+    monkeypatch.setattr(
+        live_api.requests,
+        "get",
+        lambda *args, **kwargs: _BlockedPage2Resp(kwargs.get("params", {})),
+    )
+
+    res = client.post(
+        "/api/analyze-url",
+        json={"url": "https://www.amazon.com/dp/B09XS7JWHH"},
+    )
+    assert res.status_code == 200
+    d = res.get_json()
+    assert d["data_mode"] == "Live API"
+    assert d["summary"]["total"] == 4
+    assert "MOST_RECENT" in d["mode_reason"]
+
+    # Direct Paste / JSON Importer for anti-bot restricted sites like Flipkart
+    imp_res = client.post(
+        "/api/import-reviews",
+        json={
+            "product_url": "https://www.flipkart.com/boat-rockerz-450/p/itm999?pid=FK777",
+            "raw_input": (
+                "5 | Paisa vasool headphones! Awsm sound quality and long battery backup.\n"
+                "1 | Bakwas product, broken band in 2 days and terrible support."
+            ),
+        },
+    )
+    assert imp_res.status_code == 200
+    imp_data = imp_res.get_json()
+    assert imp_data["data_mode"] == "Direct Import"
+    assert imp_data["saved_count"] == 2
+    assert imp_data["product"]["platform"] == "Flipkart"
+
+    # Subsequent URL analysis should immediately load Cached imported reviews
+    cached_res = client.post(
+        "/api/analyze-url",
+        json={"url": "https://www.flipkart.com/boat-rockerz-450/p/itm999?pid=FK777"},
+    )
+    assert cached_res.status_code == 200
+    assert cached_res.get_json()["data_mode"] == "Cached"
+    assert cached_res.get_json()["summary"]["total"] == 2

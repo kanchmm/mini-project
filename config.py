@@ -71,6 +71,7 @@ class Config:
     LIVE_API_MAX_PAGES = max(
         1, min(10, int(os.environ.get("LIVE_API_MAX_PAGES", "5")))
     )
+    AMAZON_REVIEW_COOKIE = os.environ.get("AMAZON_REVIEW_COOKIE", "").strip()
     ENABLE_LIVE_URL_METADATA = (
         os.environ.get("ENABLE_LIVE_URL_METADATA", "false").lower() == "true"
     )

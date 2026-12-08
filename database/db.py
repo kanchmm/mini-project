@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from config import Config
 from ml.dataset import ensure_dataset_csv
-from ml.insights import analyze_aspect_sentiments, assess_review_quality
+from ml.insights import analyze_aspect_sentiments, assess_review_quality, detect_rating_mismatch
 
 ASPECT_COLUMNS = {
     "Battery": "asp_battery",
@@ -61,6 +61,8 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 aspects_json TEXT NOT NULL,
                 is_low_quality INTEGER NOT NULL DEFAULT 0,
                 quality_badge TEXT NOT NULL DEFAULT 'Verified Text Quality',
+                is_rating_mismatch INTEGER NOT NULL DEFAULT 0,
+                mismatch_note TEXT NOT NULL DEFAULT '',
                 source_type TEXT NOT NULL DEFAULT 'Multi-Platform Demo',
                 asp_battery INTEGER NOT NULL DEFAULT 0,
                 asp_quality INTEGER NOT NULL DEFAULT 0,
@@ -81,6 +83,35 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 conn.execute(
                     f"ALTER TABLE reviews ADD COLUMN {col_name} INTEGER NOT NULL DEFAULT 0"
                 )
+        added_mismatch_col = False
+        if "is_rating_mismatch" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE reviews ADD COLUMN is_rating_mismatch INTEGER NOT NULL DEFAULT 0"
+            )
+            added_mismatch_col = True
+        if "mismatch_note" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE reviews ADD COLUMN mismatch_note TEXT NOT NULL DEFAULT ''"
+            )
+        if added_mismatch_col:
+            conn.execute(
+                """
+                UPDATE reviews
+                SET is_rating_mismatch = 1,
+                    mismatch_note = CASE
+                        WHEN rating <= 2.0 AND asp_delivery = -1 AND asp_quality = 1
+                            THEN 'Logistics Issue Only (Product Quality Positive)'
+                        WHEN rating >= 4.0 AND sentiment = 'Negative'
+                            THEN 'Rating-Text Mismatch (High Rating vs Negative Review Text)'
+                        ELSE 'Rating-Text Mismatch (Low Rating vs Positive Review Text)'
+                    END
+                WHERE rating IS NOT NULL AND (
+                    (rating <= 2.0 AND asp_delivery = -1 AND asp_quality = 1)
+                    OR (rating >= 4.0 AND sentiment = 'Negative' AND confidence >= 65.0)
+                    OR (rating <= 2.0 AND sentiment = 'Positive' AND confidence >= 65.0)
+                )
+                """
+            )
 
         conn.execute(
             """
@@ -126,10 +157,10 @@ def seed_database(
             INSERT INTO reviews (
                 platform, category, product_name, product_id, product_url, rating,
                 original_text, cleaned_text, sentiment, label, confidence,
-                aspects_json, is_low_quality, quality_badge, source_type,
+                aspects_json, is_low_quality, quality_badge, is_rating_mismatch, mismatch_note, source_type,
                 asp_battery, asp_quality, asp_delivery, asp_price, asp_durability, asp_support,
                 created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
 
         chunk_size = 5000
@@ -141,6 +172,8 @@ def seed_database(
             aspects = analyze_aspect_sentiments(orig, overall_sentiment=sentiment)
             quality = assess_review_quality(orig)
             confidence = 92.5 if sentiment == "Positive" else 89.0
+            rating_val = float(row["rating"]) if row.get("rating") is not None else None
+            mismatch = detect_rating_mismatch(rating_val, sentiment, confidence, aspects)
             payload.append(
                 (
                     str(row["platform"]),
@@ -148,7 +181,7 @@ def seed_database(
                     str(row["product_name"]),
                     "",
                     "",
-                    float(row["rating"]) if row.get("rating") is not None else None,
+                    rating_val,
                     orig,
                     str(row["cleaned_text"]),
                     sentiment,
@@ -157,6 +190,8 @@ def seed_database(
                     json.dumps(aspects),
                     1 if quality["is_low_quality"] else 0,
                     str(quality["badge"]),
+                    1 if mismatch["is_mismatch"] else 0,
+                    str(mismatch["note"]),
                     str(row.get("source_type", "Multi-Platform Demo")),
                     _aspect_code(aspects, "Battery"),
                     _aspect_code(aspects, "Quality"),
@@ -180,6 +215,21 @@ def seed_database(
         return total_inserted
 
 
+def _extract_mismatch_fields(record: Dict[str, Any]) -> tuple[int, str]:
+    mismatch = record.get("rating_mismatch")
+    if isinstance(mismatch, dict):
+        return (1 if mismatch.get("is_mismatch") else 0, str(mismatch.get("note", "")))
+    if "is_rating_mismatch" in record:
+        return (1 if record.get("is_rating_mismatch") else 0, str(record.get("mismatch_note", "")))
+    computed = detect_rating_mismatch(
+        record.get("rating"),
+        str(record.get("sentiment", "")),
+        float(record.get("confidence", 0.0)),
+        record.get("aspects"),
+    )
+    return (1 if computed["is_mismatch"] else 0, str(computed["note"]))
+
+
 def insert_review_record(
     record: Dict[str, Any], db_path: Optional[Path] = None
 ) -> int:
@@ -187,16 +237,17 @@ def insert_review_record(
     init_db(db_path)
     now_iso = datetime.now(timezone.utc).isoformat()
     aspects = record.get("aspects", {})
+    mismatch_flag, mismatch_note = _extract_mismatch_fields(record)
     with get_connection(db_path) as conn:
         cur = conn.execute(
             """
             INSERT INTO reviews (
                 platform, category, product_name, product_id, product_url, rating,
                 original_text, cleaned_text, sentiment, label, confidence,
-                aspects_json, is_low_quality, quality_badge, source_type,
+                aspects_json, is_low_quality, quality_badge, is_rating_mismatch, mismatch_note, source_type,
                 asp_battery, asp_quality, asp_delivery, asp_price, asp_durability, asp_support,
                 created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 record.get("platform", "Custom Store"),
@@ -213,6 +264,8 @@ def insert_review_record(
                 json.dumps(aspects),
                 1 if record.get("quality", {}).get("is_low_quality") else 0,
                 record.get("quality", {}).get("badge", "Verified Text Quality"),
+                mismatch_flag,
+                mismatch_note,
                 record.get("source_type", "Live Prediction"),
                 _aspect_code(aspects, "Battery"),
                 _aspect_code(aspects, "Quality"),
@@ -238,6 +291,7 @@ def insert_reviews_bulk(
     payload = []
     for r in records:
         aspects = r.get("aspects", {})
+        mismatch_flag, mismatch_note = _extract_mismatch_fields(r)
         payload.append(
             (
                 r.get("platform", "CSV Store"),
@@ -254,6 +308,8 @@ def insert_reviews_bulk(
                 json.dumps(aspects),
                 1 if r.get("quality", {}).get("is_low_quality") else 0,
                 r.get("quality", {}).get("badge", "Verified Text Quality"),
+                mismatch_flag,
+                mismatch_note,
                 r.get("source_type", "CSV Upload"),
                 _aspect_code(aspects, "Battery"),
                 _aspect_code(aspects, "Quality"),
@@ -270,10 +326,10 @@ def insert_reviews_bulk(
             INSERT INTO reviews (
                 platform, category, product_name, product_id, product_url, rating,
                 original_text, cleaned_text, sentiment, label, confidence,
-                aspects_json, is_low_quality, quality_badge, source_type,
+                aspects_json, is_low_quality, quality_badge, is_rating_mismatch, mismatch_note, source_type,
                 asp_battery, asp_quality, asp_delivery, asp_price, asp_durability, asp_support,
                 created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             payload,
         )
@@ -365,6 +421,15 @@ def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
     except json.JSONDecodeError:
         d["aspects"] = {}
     d["is_low_quality"] = bool(d.get("is_low_quality", 0))
+    mismatch_flag = bool(d.get("is_rating_mismatch", 0))
+    mismatch_note = str(d.get("mismatch_note") or "")
+    d["is_rating_mismatch"] = mismatch_flag
+    d["mismatch_note"] = mismatch_note
+    d["rating_mismatch"] = {
+        "has_rating": d.get("rating") is not None,
+        "is_mismatch": mismatch_flag,
+        "note": mismatch_note,
+    }
     return d
 
 
@@ -374,6 +439,7 @@ def query_reviews(
     source_type: Optional[str] = None,
     search: Optional[str] = None,
     quality_only: Optional[bool] = None,
+    mismatch_only: Optional[bool] = None,
     limit: int = 100,
     offset: int = 0,
     db_path: Optional[Path] = None,
@@ -394,6 +460,8 @@ def query_reviews(
         params.append(source_type)
     if quality_only is True:
         clauses.append("is_low_quality = 1")
+    if mismatch_only is True:
+        clauses.append("is_rating_mismatch = 1")
     if search:
         clauses.append("(LOWER(original_text) LIKE ? OR LOWER(product_name) LIKE ? OR LOWER(platform) LIKE ?)")
         pattern = f"%{search.lower()}%"
@@ -518,6 +586,7 @@ def get_dashboard_analytics(db_path: Optional[Path] = None) -> Dict[str, Any]:
                 COALESCE(SUM(CASE WHEN sentiment = 'Positive' THEN 1 ELSE 0 END), 0) AS positive_count,
                 COALESCE(SUM(CASE WHEN sentiment = 'Negative' THEN 1 ELSE 0 END), 0) AS negative_count,
                 COALESCE(SUM(CASE WHEN is_low_quality = 1 THEN 1 ELSE 0 END), 0) AS low_quality_count,
+                COALESCE(SUM(CASE WHEN is_rating_mismatch = 1 THEN 1 ELSE 0 END), 0) AS rating_mismatch_count,
                 COALESCE(AVG(confidence), 0.0) AS avg_confidence,
                 COALESCE(SUM(CASE WHEN asp_battery = 1 THEN 1 ELSE 0 END), 0) AS bat_pos,
                 COALESCE(SUM(CASE WHEN asp_battery = -1 THEN 1 ELSE 0 END), 0) AS bat_neg,
@@ -595,6 +664,7 @@ def get_dashboard_analytics(db_path: Optional[Path] = None) -> Dict[str, Any]:
         "positive_pct": round(pos_count * 100.0 / max(1, total), 1),
         "negative_pct": round(neg_count * 100.0 / max(1, total), 1),
         "low_quality_count": int(agg["low_quality_count"]),
+        "rating_mismatch_count": int(agg["rating_mismatch_count"]),
         "avg_confidence": round(float(agg["avg_confidence"]), 1),
         "platform_breakdown": sorted_platforms,
         "aspect_breakdown": aspect_stats,

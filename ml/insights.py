@@ -287,6 +287,69 @@ def assess_review_quality(text: str) -> Dict[str, object]:
     }
 
 
+def detect_rating_mismatch(
+    rating: Optional[float],
+    sentiment: str,
+    confidence: float,
+    aspects: Optional[Dict[str, Dict[str, object]]] = None,
+) -> Dict[str, object]:
+    """
+    Detect contradictions between numeric star ratings and NLP-predicted sentiment,
+    plus isolate courier-only low ratings where product quality itself was praised.
+    """
+    if rating is None:
+        return {
+            "has_rating": False,
+            "is_mismatch": False,
+            "mismatch_type": "none",
+            "note": "",
+        }
+    try:
+        stars = float(rating)
+    except (TypeError, ValueError):
+        return {
+            "has_rating": False,
+            "is_mismatch": False,
+            "mismatch_type": "none",
+            "note": "",
+        }
+
+    aspects_map = aspects or {}
+    delivery_sent = str((aspects_map.get("Delivery") or {}).get("sentiment", "Not Mentioned"))
+    quality_sent = str((aspects_map.get("Quality") or {}).get("sentiment", "Not Mentioned"))
+
+    if stars <= 2.0 and delivery_sent == "Negative" and quality_sent == "Positive":
+        return {
+            "has_rating": True,
+            "is_mismatch": True,
+            "mismatch_type": "logistics_only",
+            "note": "Logistics Issue Only (Product Quality Positive)",
+        }
+
+    if stars >= 4.0 and sentiment == "Negative" and confidence >= 65.0:
+        return {
+            "has_rating": True,
+            "is_mismatch": True,
+            "mismatch_type": "high_star_negative_text",
+            "note": f"Rating-Text Mismatch ({stars:.1f}★ Rating vs Negative Review Text)",
+        }
+
+    if stars <= 2.0 and sentiment == "Positive" and confidence >= 65.0:
+        return {
+            "has_rating": True,
+            "is_mismatch": True,
+            "mismatch_type": "low_star_positive_text",
+            "note": f"Rating-Text Mismatch ({stars:.1f}★ Rating vs Positive Review Text)",
+        }
+
+    return {
+        "has_rating": True,
+        "is_mismatch": False,
+        "mismatch_type": "aligned",
+        "note": "",
+    }
+
+
 def parse_ecommerce_url(url: str) -> Dict[str, object]:
     """
     Universal E-Commerce Product URL analyzer.

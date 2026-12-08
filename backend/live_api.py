@@ -40,12 +40,15 @@ def fetch_live_amazon_reviews(
     api_host: str = "real-time-amazon-data.p.rapidapi.com",
     max_pages: int = 5,
     timeout: int = 15,
+    cookie: str = "",
 ) -> Dict[str, Any]:
     """
-    Fetch multiple pages of live product reviews from RapidAPI Real-Time Amazon Data.
+    Fetch live product reviews from RapidAPI Real-Time Amazon Data.
 
-    Stops early if a subsequent page returns empty or hits a rate limit, keeping
-    all reviews collected from earlier pages.
+    Tries standard pagination (with optional user-supplied cookie for Page 2+).
+    If Amazon's anonymous anti-bot wall blocks Page 2+ (HTTP 403/503), automatically
+    falls back within the same API budget to Page-1 multi-slice sampling across
+    MOST_RECENT, CRITICAL, and POSITIVE filters using documented API parameters.
     """
     asin = str(parsed_url.get("product_id", "")).strip().upper()
     if not ASIN_RE.match(asin):
@@ -62,38 +65,43 @@ def fetch_live_amazon_reviews(
         "x-rapidapi-key": api_key,
         "x-rapidapi-host": api_host,
     }
+    budget = max(1, max_pages)
 
     normalized: List[Dict[str, Any]] = []
     seen_texts = set()
     product_title = ""
     total_ratings = None
     pages_fetched = 0
+    calls_made = 0
     first_page_error = None
+    pagination_blocked = False
+    sampling_notes: List[str] = ["TOP_REVIEWS"]
 
-    for page in range(1, max(1, max_pages) + 1):
-        params = {
-            "asin": asin,
-            "country": country,
-            "page": str(page),
-        }
+    def _run_query(extra_params: Dict[str, str], is_initial: bool = False) -> tuple[bool, int, int]:
+        nonlocal product_title, total_ratings, pages_fetched, calls_made, first_page_error
+        calls_made += 1
+        params: Dict[str, str] = {"asin": asin, "country": country, **extra_params}
+        if cookie:
+            params["cookie"] = cookie
+
         try:
             resp = requests.get(endpoint, headers=headers, params=params, timeout=timeout)
         except requests.RequestException as exc:
-            if page == 1:
+            if is_initial:
                 first_page_error = f"Live API request failed: {exc}"
-            break
+            return False, 0, 0
 
         if resp.status_code != 200:
-            if page == 1:
+            if is_initial:
                 first_page_error = f"Live API returned HTTP {resp.status_code}."
-            break
+            return False, resp.status_code, 0
 
         try:
             payload = resp.json()
         except ValueError:
-            if page == 1:
+            if is_initial:
                 first_page_error = "Live API returned invalid JSON."
-            break
+            return False, 200, 0
 
         data = payload.get("data") or {}
         if total_ratings is None and data.get("total_ratings") is not None:
@@ -101,15 +109,15 @@ def fetch_live_amazon_reviews(
 
         raw_reviews = data.get("reviews") or []
         if not raw_reviews:
-            if page == 1:
+            if is_initial:
                 first_page_error = f"Live API returned 0 reviews for ASIN {asin} ({country})."
-            break
+            return True, 200, 0
 
         pages_fetched += 1
         if not product_title:
             product_title = str(raw_reviews[0].get("product_title") or "").strip()
 
-        added_this_page = 0
+        added = 0
         for item in raw_reviews:
             title = str(item.get("review_title") or "").strip()
             comment = str(item.get("review_comment") or "").strip()
@@ -142,11 +150,33 @@ def fetch_live_amazon_reviews(
                     "source_type": "Live API",
                 }
             )
-            added_this_page += 1
+            added += 1
+        return True, 200, added
 
-        # If a page yielded zero new reviews, pagination has reached the end/duplicates
-        if added_this_page == 0:
+    # Pass 1..N: try standard pagination first
+    for page in range(1, budget + 1):
+        ok, status_code, added = _run_query({"page": str(page)}, is_initial=(page == 1))
+        if page == 1 and not ok:
             break
+        if page >= 2 and (not ok or status_code in (403, 503)):
+            pagination_blocked = True
+            break
+        if added == 0:
+            break
+
+    # Anti-bot mitigation (#8): if Amazon blocked Page 2+, sample Page 1 across sort & star slices
+    if normalized and pagination_blocked and calls_made < budget:
+        fallback_slices = [
+            ("MOST_RECENT", {"page": "1", "sort_by": "MOST_RECENT"}),
+            ("CRITICAL", {"page": "1", "sort_by": "TOP_REVIEWS", "star_rating": "CRITICAL"}),
+            ("POSITIVE", {"page": "1", "sort_by": "TOP_REVIEWS", "star_rating": "POSITIVE"}),
+        ]
+        for label, extra in fallback_slices:
+            if calls_made >= budget:
+                break
+            ok_slice, _, added_slice = _run_query(extra, is_initial=False)
+            if ok_slice and added_slice > 0:
+                sampling_notes.append(label)
 
     if not normalized:
         return {
@@ -164,5 +194,6 @@ def fetch_live_amazon_reviews(
         "country": country,
         "pages_fetched": pages_fetched,
         "total_ratings": total_ratings,
+        "sampling_slices": sampling_notes,
         "error": None,
     }

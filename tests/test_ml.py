@@ -8,8 +8,13 @@ import pytest
 
 from config import Config
 from ml.dataset import ensure_dataset_csv
-from ml.insights import analyze_aspect_sentiments, assess_review_quality, parse_ecommerce_url
-from ml.preprocessor import clean_and_preprocess
+from ml.insights import (
+    analyze_aspect_sentiments,
+    assess_review_quality,
+    detect_rating_mismatch,
+    parse_ecommerce_url,
+)
+from ml.preprocessor import clean_and_preprocess, normalize_slang_and_typos
 from ml.trainer import train_and_evaluate
 
 
@@ -98,3 +103,42 @@ def test_five_model_training_and_artifacts(tmp_path: Path):
     with (models_dir / "benchmark_results.json").open("r", encoding="utf-8") as fh:
         disk_json = json.load(fh)
     assert disk_json["best_model_name"] == summary["best_model_name"]
+
+
+def test_hinglish_slang_and_typo_normalization():
+    raw_pos = "Paisa vasool! Awsm qlty & btry goooood mast hai"
+    norm_pos = normalize_slang_and_typos(raw_pos)
+    assert "worth the money" in norm_pos
+    assert "awesome" in norm_pos
+    assert "quality" in norm_pos
+    assert "battery" in norm_pos
+    assert "good" in norm_pos
+
+    prep_neg = clean_and_preprocess("Bakwas product, badddd delvry, paisa barbad!")
+    assert prep_neg["original_text"] == "Bakwas product, badddd delvry, paisa barbad!"
+    assert prep_neg["slang_normalized"] is True
+    assert "terrible" in prep_neg["normalized_text"]
+    assert "delivery" in prep_neg["normalized_text"]
+    assert "waste of money" in prep_neg["normalized_text"]
+
+
+def test_rating_mismatch_and_logistics_only_detector():
+    aligned = detect_rating_mismatch(5.0, "Positive", 95.0, {})
+    assert aligned["is_mismatch"] is False
+
+    high_star_neg = detect_rating_mismatch(5.0, "Negative", 88.0, {})
+    assert high_star_neg["is_mismatch"] is True
+    assert high_star_neg["mismatch_type"] == "high_star_negative_text"
+
+    logistics_only = detect_rating_mismatch(
+        1.0,
+        "Negative",
+        78.0,
+        {
+            "Quality": {"mentioned": True, "sentiment": "Positive"},
+            "Delivery": {"mentioned": True, "sentiment": "Negative"},
+        },
+    )
+    assert logistics_only["is_mismatch"] is True
+    assert logistics_only["mismatch_type"] == "logistics_only"
+    assert "Logistics Issue Only" in logistics_only["note"]
